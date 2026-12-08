@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../config/router.dart';
-import '../../services/supabase_service.dart';
-import '../../core/utils/guest_mode.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
+import 'package:sparrow/core/utils/guest_mode.dart';
 
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
@@ -19,24 +18,18 @@ class _ExploreScreenState extends State<ExploreScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final ScrollController _scrollController = ScrollController();
-  List<Map<String, dynamic>> _posts = [];
+  List<Map<String, dynamic>> _chirps = [];
   bool _isLoading = false;
   bool _hasMore = true;
   int _page = 0;
   static const int _perPage = 20;
+  int _selectedGridCount = 3;
   String _selectedCategory = 'For You';
 
   final List<String> _categories = [
     'For You',
     'Following',
     'Reels',
-    'Shop',
-    'Music',
-    'Travel',
-    'Food',
-    'Style',
-    'Art',
-    'Sports',
   ];
 
   @override
@@ -65,27 +58,75 @@ class _ExploreScreenState extends State<ExploreScreen>
     }
 
     try {
-      final response = await SupabaseService().client
-          .from(RippleConstants.tablePosts)
-          .select('''
-            *,
-            profiles:user_id (id, username, display_name, avatar_url),
-            likes:post_likes (count),
-            comments:post_comments (count)
-          ''')
-          .order('created_at', ascending: false)
-          .range(_page * _perPage, (_page + 1) * _perPage - 1);
+      List<Map<String, dynamic>> newPosts = [];
+      bool moreAvailable = false;
 
-      final newPosts = List<Map<String, dynamic>>.from(response);
+      if (_selectedCategory == 'Following') {
+        // Only show posts from people the user follows.
+        final currentUserId = SupabaseService().currentUser?.id;
+        if (currentUserId != null) {
+          final followsResponse = await SupabaseService().client
+              .from(SparrowConstants.tableFollows)
+              .select('following_id')
+              .eq('follower_id', currentUserId);
+          final followedIds = (followsResponse as List)
+              .map((row) => row['following_id'] as String?)
+              .whereType<String>()
+              .toSet();
+
+          if (followedIds.isEmpty) {
+            if (mounted) {
+              setState(() {
+                _chirps = [];
+                _isLoading = false;
+                _hasMore = false;
+              });
+            }
+            return;
+          }
+
+          final response = await SupabaseService().client
+              .from(SparrowConstants.tableChirps)
+              .select('''
+                *,
+                profiles:user_id (id, username, display_name, avatar_url),
+                flutters:post_likes (count),
+                comments:post_comments (count)
+              ''')
+              .order('created_at', ascending: false)
+              .range(_page * _perPage, (_page + 1) * _perPage - 1);
+
+          final rawPosts = List<Map<String, dynamic>>.from(response);
+          moreAvailable = rawPosts.length >= _perPage;
+          newPosts = rawPosts
+              .where((p) => followedIds.contains(p['user_id']))
+              .toList();
+        }
+      } else {
+        final response = await SupabaseService().client
+            .from(SparrowConstants.tableChirps)
+            .select('''
+              *,
+              profiles:user_id (id, username, display_name, avatar_url),
+              flutters:post_likes (count),
+              comments:post_comments (count)
+            ''')
+            .order('created_at', ascending: false)
+            .range(_page * _perPage, (_page + 1) * _perPage - 1);
+
+        newPosts = List<Map<String, dynamic>>.from(response);
+        moreAvailable = newPosts.length >= _perPage;
+      }
+
 
       if (mounted) {
         setState(() {
           if (refresh) {
-            _posts = newPosts;
+            _chirps = newPosts;
           } else {
-            _posts.addAll(newPosts);
+            _chirps.addAll(newPosts);
           }
-          _hasMore = newPosts.length >= _perPage;
+          _hasMore = moreAvailable;
           _page++;
           _isLoading = false;
         });
@@ -108,19 +149,18 @@ class _ExploreScreenState extends State<ExploreScreen>
   Widget build(BuildContext context) {
     final isGuest = GuestMode.isGuestMode;
     return Scaffold(
-      backgroundColor: RippleColors.background,
+      backgroundColor: SparrowColors.background,
       appBar: AppBar(
         title: Row(
           children: [
             ShaderMask(
               shaderCallback: (bounds) => LinearGradient(
-                colors: RippleColors.brandGradient,
+                colors: SparrowColors.brandGradient,
               ).createShader(bounds),
               child: const Text(
-                RippleConstants.appName,
+                SparrowConstants.appName,
                 style: TextStyle(
-                  fontFamily: 'Billabong',
-                  fontSize: 28,
+                                    fontSize: 28,
                   fontWeight: FontWeight.w400,
                   color: Colors.white,
                   letterSpacing: 0.5,
@@ -132,15 +172,15 @@ class _ExploreScreenState extends State<ExploreScreen>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: RippleColors.primary.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+                  color: SparrowColors.primary.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
                 ),
                 child: Text(
                   'Guest',
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    color: RippleColors.primary,
+                    color: SparrowColors.primary,
                   ),
                 ),
               ),
@@ -154,29 +194,30 @@ class _ExploreScreenState extends State<ExploreScreen>
               width: 28,
               height: 28,
             ),
-            onPressed: () => context.go(RippleConstants.routeSearch),
+            onPressed: () => context.go(SparrowConstants.routeSearch),
           ),
           IconButton(
             icon: SvgPicture.asset(
-              'assets/icons/grid.svg',
+              'assets/icons/grid_on.svg',
               width: 28,
               height: 28,
             ),
+            tooltip: 'Grid',
             onPressed: () {
-              // TODO: Toggle grid view
+              setState(() => _selectedGridCount = _selectedGridCount == 3 ? 2 : 3);
             },
           ),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(50),
           child: Container(
-            color: RippleColors.background,
+            color: SparrowColors.background,
             child: TabBar(
               controller: _tabController,
               isScrollable: true,
               tabAlignment: TabAlignment.start,
               dividerColor: Colors.transparent,
-              indicatorColor: RippleColors.primary,
+              indicatorColor: SparrowColors.primary,
               indicatorWeight: 3,
               labelStyle: const TextStyle(
                 fontSize: 14,
@@ -186,13 +227,18 @@ class _ExploreScreenState extends State<ExploreScreen>
                 fontSize: 14,
                 fontWeight: FontWeight.w500,
               ),
-              labelColor: RippleColors.textPrimary,
-              unselectedLabelColor: RippleColors.textSecondary,
+              labelColor: SparrowColors.textPrimary,
+              unselectedLabelColor: SparrowColors.textSecondary,
               tabs: _categories.map((cat) => Tab(text: cat)).toList(),
               onTap: (index) {
+                final category = _categories[index];
+                if (category == 'Reels') {
+                  context.go(SparrowConstants.routeReels);
+                  return;
+                }
                 setState(() {
-                  _selectedCategory = _categories[index];
-                  _posts.clear();
+                  _selectedCategory = category;
+                  _chirps.clear();
                   _page = 0;
                   _hasMore = true;
                 });
@@ -202,51 +248,46 @@ class _ExploreScreenState extends State<ExploreScreen>
           ),
         ),
       ),
-      body: _posts.isEmpty && !_isLoading
+      body: _chirps.isEmpty && !_isLoading
           ? _buildEmptyState()
           : RefreshIndicator(
               onRefresh: () => _loadPosts(refresh: true),
-              color: RippleColors.primary,
-              backgroundColor: RippleColors.surface,
+              color: SparrowColors.primary,
+              backgroundColor: SparrowColors.surface,
               child: GridView.builder(
                 controller: _scrollController,
                 padding: const EdgeInsets.all(2),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: _selectedGridCount,
                   crossAxisSpacing: 2,
                   mainAxisSpacing: 2,
                   childAspectRatio: 1,
                 ),
-                itemCount: _posts.length + (_hasMore ? 1 : 0),
+                itemCount: _chirps.length + (_hasMore ? 1 : 0),
                 itemBuilder: (context, index) {
-                  if (index >= _posts.length) {
+                  if (index >= _chirps.length) {
                     return _buildLoadingGridItem();
                   }
-                  return _buildGridPost(_posts[index]);
+                  return _buildGridPost(_chirps[index]);
                 },
               ),
             ),
     );
   }
 
-  Widget _buildGridPost(Map<String, dynamic> post) {
-    final mediaUrls = _getMediaUrls(post);
+  Widget _buildGridPost(Map<String, dynamic> chirp) {
+    final mediaUrls = _getMediaUrls(chirp);
     if (mediaUrls.isEmpty) return const SizedBox.shrink();
 
     final mediaUrl = mediaUrls.first;
-    final isVideo = post['media']?.firstWhere(
+    final isVideo = chirp['media']?.firstWhere(
       (m) => m['url'] == mediaUrl,
       orElse: () => <String, dynamic>{},
     )['type'] == 'video';
 
     return GestureDetector(
       onTap: () {
-        // Navigate to post detail or reel
-        if (isVideo) {
-          // TODO: Navigate to reel
-        } else {
-          // TODO: Navigate to post
-        }
+        context.go('${SparrowConstants.routeFeed}/chirp/${chirp['id']}');
       },
       child: Stack(
         fit: StackFit.expand,
@@ -255,21 +296,21 @@ class _ExploreScreenState extends State<ExploreScreen>
             imageUrl: mediaUrl,
             fit: BoxFit.cover,
             placeholder: (context, url) => Container(
-              color: RippleColors.surfaceVariant,
+              color: SparrowColors.surfaceVariant,
               child: Center(
                 child: CircularProgressIndicator(
-                  color: RippleColors.primary,
+                  color: SparrowColors.primary,
                   strokeWidth: 1.5,
                 ),
               ),
             ),
             errorWidget: (context, url, error) => Container(
-              color: RippleColors.surfaceVariant,
+              color: SparrowColors.surfaceVariant,
               child: SvgPicture.asset(
                 'assets/icons/photo_library.svg',
                 width: 32,
                 height: 32,
-                colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
               ),
             ),
           ),
@@ -296,8 +337,8 @@ class _ExploreScreenState extends State<ExploreScreen>
     );
   }
 
-  List<String> _getMediaUrls(Map<String, dynamic> post) {
-    final media = post['media'] as List<dynamic>?;
+  List<String> _getMediaUrls(Map<String, dynamic> chirp) {
+    final media = chirp['media'] as List<dynamic>?;
     if (media == null) return [];
 
     return media
@@ -308,10 +349,10 @@ class _ExploreScreenState extends State<ExploreScreen>
 
   Widget _buildLoadingGridItem() {
     return Container(
-      color: RippleColors.surfaceVariant,
+      color: SparrowColors.surfaceVariant,
       child: Center(
         child: CircularProgressIndicator(
-          color: RippleColors.primary,
+          color: SparrowColors.primary,
           strokeWidth: 1.5,
         ),
       ),
@@ -329,21 +370,21 @@ class _ExploreScreenState extends State<ExploreScreen>
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                color: RippleColors.surfaceVariant,
+                color: SparrowColors.surfaceVariant,
                 shape: BoxShape.circle,
               ),
               child: SvgPicture.asset(
                 'assets/icons/search.svg',
                 width: 40,
                 height: 40,
-                colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
               ),
             ),
             const SizedBox(height: 24),
             Text(
               'Explore',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                color: RippleColors.textPrimary,
+                color: SparrowColors.textPrimary,
               ),
             ),
             const SizedBox(height: 8),
@@ -351,7 +392,7 @@ class _ExploreScreenState extends State<ExploreScreen>
               'Discover photos, videos, and Reels from accounts you don\'t follow yet.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: RippleColors.textSecondary,
+                color: SparrowColors.textSecondary,
               ),
             ),
           ],

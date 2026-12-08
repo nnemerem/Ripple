@@ -2,24 +2,22 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../services/supabase_service.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
 
-class CreatePostScreen extends StatefulWidget {
-  const CreatePostScreen({super.key});
+class CreateChirpScreen extends StatefulWidget {
+  const CreateChirpScreen({super.key});
 
   @override
-  State<CreatePostScreen> createState() => _CreatePostScreenState();
+  State<CreateChirpScreen> createState() => _CreateChirpScreenState();
 }
 
-class _CreatePostScreenState extends State<CreatePostScreen> {
+class _CreateChirpScreenState extends State<CreateChirpScreen> {
   final _captionController = TextEditingController();
   final _locationController = TextEditingController();
-  final List<File> _selectedImages = [];
   final List<XFile> _selectedFiles = [];
   bool _isPosting = false;
   final ImagePicker _picker = ImagePicker();
@@ -36,7 +34,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Maximum 10 items allowed'),
-          backgroundColor: RippleColors.error,
+          backgroundColor: SparrowColors.error,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -63,7 +61,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to pick images: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -77,12 +75,12 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     });
   }
 
-  Future<void> _post() async {
+  Future<void> _chirp() async {
     if (_selectedFiles.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Please select at least one photo or video'),
-          backgroundColor: RippleColors.error,
+          backgroundColor: SparrowColors.error,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -105,7 +103,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         final fileName = '${currentUserId}_${DateTime.now().millisecondsSinceEpoch}_$i.${isVideo ? 'mp4' : 'jpg'}';
 
         final url = await SupabaseService().uploadFile(
-          bucket: RippleConstants.bucketPosts,
+          bucket: SparrowConstants.bucketChirps,
           path: fileName,
           bytes: bytes,
           contentType: isVideo ? 'video/mp4' : 'image/jpeg',
@@ -120,8 +118,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         }
       }
 
-      // Create post
-      await SupabaseService().client.from(RippleConstants.tablePosts).insert({
+      // Create chirp
+      await SupabaseService().client.from(SparrowConstants.tableChirps).insert({
         'user_id': currentUserId,
         'caption': _captionController.text.trim(),
         'location': _locationController.text.trim().isEmpty ? null : _locationController.text.trim(),
@@ -136,7 +134,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Post shared successfully!'),
+            content: Text('Chirp shared successfully!'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -146,8 +144,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to post: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            content: Text('Failed to chirp: ${e.toString()}'),
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -162,9 +160,9 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: RippleColors.background,
+      backgroundColor: SparrowColors.background,
       appBar: AppBar(
-        title: const Text('New Post', style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text('New Chirp', style: TextStyle(fontWeight: FontWeight.w600)),
         leading: IconButton(
           icon: SvgPicture.asset(
             'assets/icons/close.svg',
@@ -175,7 +173,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: _isPosting || _selectedFiles.isEmpty ? null : _post,
+            onPressed: _isPosting || _selectedFiles.isEmpty ? null : _chirp,
             child: _isPosting
                 ? const SizedBox(
                     width: 20,
@@ -215,7 +213,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           else
             _EmptyMediaPlaceholder(onTap: _pickMedia),
 
-          const Divider(height: 1, color: RippleColors.divider),
+          const Divider(height: 1, color: SparrowColors.divider),
 
           // Caption and location
           Expanded(
@@ -229,10 +227,10 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                     controller: _captionController,
                     maxLines: 8,
                     maxLength: 2200,
-                    style: const TextStyle(color: RippleColors.textPrimary, fontSize: 16),
+                    style: const TextStyle(color: SparrowColors.textPrimary, fontSize: 16),
                     decoration: InputDecoration(
                       hintText: 'Write a caption...',
-                      hintStyle: TextStyle(color: RippleColors.textTertiary),
+                      hintStyle: TextStyle(color: SparrowColors.textTertiary),
                       border: InputBorder.none,
                       counterText: '',
                     ),
@@ -242,16 +240,16 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                   // Location
                   TextField(
                     controller: _locationController,
-                    style: const TextStyle(color: RippleColors.textPrimary, fontSize: 16),
+                    style: const TextStyle(color: SparrowColors.textPrimary, fontSize: 16),
                     decoration: InputDecoration(
                       hintText: 'Add location...',
-                      hintStyle: TextStyle(color: RippleColors.textTertiary),
+                      hintStyle: TextStyle(color: SparrowColors.textTertiary),
                       border: InputBorder.none,
                       prefixIcon: SvgPicture.asset(
                         'assets/icons/location.svg',
                         width: 20,
                         height: 20,
-                        colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                        colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
                       ),
                     ),
                   ),
@@ -261,24 +259,6 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                   _buildHashtagSuggestions(),
 
                   const SizedBox(height: 16),
-
-                  // Tag people
-                  _buildActionRow(
-                    iconAsset: 'assets/icons/person_add.svg',
-                    label: 'Tag People',
-                    onTap: () {
-                      // TODO: Tag people
-                    },
-                  ),
-
-                  // Add music
-                  _buildActionRow(
-                    iconAsset: 'assets/icons/music.svg',
-                    label: 'Add Music',
-                    onTap: () {
-                      // TODO: Add music
-                    },
-                  ),
                 ],
               ),
             ),
@@ -294,9 +274,9 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       spacing: 8,
       runSpacing: 8,
       children: hashtags.map((tag) => ActionChip(
-        label: Text(tag, style: const TextStyle(color: RippleColors.primary)),
-        backgroundColor: RippleColors.primary.withValues(alpha: 0.1),
-        side: BorderSide(color: RippleColors.primary.withValues(alpha: 0.3)),
+        label: Text(tag, style: const TextStyle(color: SparrowColors.primary)),
+        backgroundColor: SparrowColors.primary.withValues(alpha: 0.1),
+        side: BorderSide(color: SparrowColors.primary.withValues(alpha: 0.3)),
         onPressed: () {
           final text = _captionController.text;
           final newText = text.isEmpty ? tag : '$text $tag';
@@ -307,43 +287,6 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     );
   }
 
-  Widget _buildActionRow({
-    required String iconAsset,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(RippleConstants.borderRadiusMedium),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          children: [
-            SvgPicture.asset(
-              iconAsset,
-              width: 22,
-              height: 22,
-              colorFilter: ColorFilter.mode(RippleColors.textSecondary, BlendMode.srcIn),
-            ),
-            const SizedBox(width: 16),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const Spacer(),
-            SvgPicture.asset(
-              'assets/icons/chevron_right.svg',
-              width: 20,
-              height: 20,
-              colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _MediaPreviewItem extends StatefulWidget {
@@ -405,15 +348,15 @@ class _MediaPreviewItemState extends State<_MediaPreviewItem> {
           height: 160,
           margin: const EdgeInsets.only(right: 12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(RippleConstants.borderRadiusMedium),
-            color: RippleColors.surfaceVariant,
+            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+            color: SparrowColors.surfaceVariant,
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(RippleConstants.borderRadiusMedium),
+            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
             child: _isVideo
                 ? _isInitialized
                     ? VideoPlayer(_controller)
-                    : Center(child: CircularProgressIndicator(color: RippleColors.primary))
+                    : Center(child: CircularProgressIndicator(color: SparrowColors.primary))
                 : Image.file(
                     File(widget.file.path),
                     fit: BoxFit.cover,
@@ -431,7 +374,7 @@ class _MediaPreviewItemState extends State<_MediaPreviewItem> {
               width: 28,
               height: 28,
               decoration: BoxDecoration(
-                color: RippleColors.error,
+                color: SparrowColors.error,
                 shape: BoxShape.circle,
               ),
               child: SvgPicture.asset(
@@ -480,9 +423,9 @@ class _AddMediaButton extends StatelessWidget {
         height: 160,
         margin: const EdgeInsets.only(right: 12),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(RippleConstants.borderRadiusMedium),
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
           border: Border.all(
-            color: RippleColors.border,
+            color: SparrowColors.border,
             width: 1,
             strokeAlign: BorderSide.strokeAlignInside,
           ),
@@ -494,21 +437,21 @@ class _AddMediaButton extends StatelessWidget {
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: RippleColors.primary.withValues(alpha: 0.15),
+                color: SparrowColors.primary.withValues(alpha: 0.15),
                 shape: BoxShape.circle,
               ),
               child: SvgPicture.asset(
                 'assets/icons/plus.svg',
                 width: 28,
                 height: 28,
-                colorFilter: ColorFilter.mode(RippleColors.primary, BlendMode.srcIn),
+                colorFilter: ColorFilter.mode(SparrowColors.primary, BlendMode.srcIn),
               ),
             ),
             const SizedBox(height: 8),
             Text(
               'Add Media',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: RippleColors.textSecondary,
+                color: SparrowColors.textSecondary,
               ),
             ),
           ],
@@ -531,9 +474,9 @@ class _EmptyMediaPlaceholder extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(RippleConstants.borderRadiusLarge),
+            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
             border: Border.all(
-              color: RippleColors.border,
+              color: SparrowColors.border,
               width: 1,
               strokeAlign: BorderSide.strokeAlignInside,
             ),
@@ -545,14 +488,14 @@ class _EmptyMediaPlaceholder extends StatelessWidget {
                 width: 80,
                 height: 80,
                 decoration: BoxDecoration(
-                  color: RippleColors.primary.withValues(alpha: 0.15),
+                  color: SparrowColors.primary.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
                 child: SvgPicture.asset(
                   'assets/icons/photo_library.svg',
                   width: 40,
                   height: 40,
-                  colorFilter: ColorFilter.mode(RippleColors.primary, BlendMode.srcIn),
+                  colorFilter: ColorFilter.mode(SparrowColors.primary, BlendMode.srcIn),
                 ),
               ),
               const SizedBox(height: 16),
@@ -566,7 +509,7 @@ class _EmptyMediaPlaceholder extends StatelessWidget {
               Text(
                 'Select up to 10 photos or videos to share',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: RippleColors.textSecondary,
+                  color: SparrowColors.textSecondary,
                 ),
               ),
             ],

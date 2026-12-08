@@ -1,37 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../config/router.dart';
-import '../../core/utils/guest_mode.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/core/utils/guest_mode.dart';
 
-class RippleBottomNav extends StatefulWidget {
+class SparrowBottomNav extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
 
-  const RippleBottomNav({
+  const SparrowBottomNav({
     super.key,
     required this.navigationShell,
   });
 
   @override
-  State<RippleBottomNav> createState() => _RippleBottomNavState();
+  State<SparrowBottomNav> createState() => _SparrowBottomNavState();
 }
 
-class _RippleBottomNavState extends State<RippleBottomNav>
+class _SparrowBottomNavState extends State<SparrowBottomNav>
     with SingleTickerProviderStateMixin {
   late AnimationController _animationController;
-  late Animation<double> _scaleAnimation;
 
   @override
   void initState() {
     super.initState();
     _animationController = AnimationController(
-      duration: RippleConstants.animationFast,
+      duration: SparrowConstants.animationFast,
       vsync: this,
-    );
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.9).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
     );
   }
 
@@ -48,10 +43,20 @@ class _RippleBottomNavState extends State<RippleBottomNav>
       return;
     }
 
+    // Branch indices: 0 = feed, 1 = explore, 3 = dms, 4 = profile
+    // (2 is the center create button — handled above)
+    final branchIndex = switch (index) {
+      0 => 0,
+      1 => 1,
+      3 => 3,
+      4 => 4,
+      _ => 0,
+    };
+
     _animationController.forward().then((_) => _animationController.reverse());
     widget.navigationShell.goBranch(
-      index,
-      initialLocation: index == widget.navigationShell.currentIndex,
+      branchIndex,
+      initialLocation: branchIndex == widget.navigationShell.currentIndex,
     );
   }
 
@@ -66,17 +71,17 @@ class _RippleBottomNavState extends State<RippleBottomNav>
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (context) => _CreateOptionsSheet(
-        onCreatePost: () {
+        onCreateChirp: () {
           context.pop();
-          context.go(RippleConstants.routeCreatePost);
+          context.go(SparrowConstants.routeCreateChirp);
         },
         onCreateReel: () {
           context.pop();
-          context.go(RippleConstants.routeCreateReel);
+          context.go(SparrowConstants.routeCreateReel);
         },
         onCreateStory: () {
           context.pop();
-          context.go(RippleConstants.routeCreateStory),
+          context.go(SparrowConstants.routeCreateStory);
         },
       ),
     );
@@ -90,10 +95,10 @@ class _RippleBottomNavState extends State<RippleBottomNav>
       body: widget.navigationShell,
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: RippleColors.background,
+          color: SparrowColors.background,
           border: Border(
             top: BorderSide(
-              color: RippleColors.divider,
+              color: SparrowColors.divider,
               width: 0.5,
             ),
           ),
@@ -101,7 +106,7 @@ class _RippleBottomNavState extends State<RippleBottomNav>
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: RippleConstants.bottomNavHeight,
+            height: SparrowConstants.bottomNavHeight,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
@@ -147,11 +152,12 @@ class _RippleBottomNavState extends State<RippleBottomNav>
   int _getCurrentBranchIndex() {
     final location = GoRouterState.of(context).uri.toString();
 
-    if (location.startsWith(RippleConstants.routeFeed)) return 0;
-    if (location.startsWith(RippleConstants.routeExplore)) return 1;
-    if (location.startsWith(RippleConstants.routeReels)) return 1; // Reels in explore tab
-    if (location.startsWith(RippleConstants.routeDms)) return 3;
-    if (location.startsWith(RippleConstants.routeProfile)) return 4;
+    if (location.startsWith(SparrowConstants.routeFeed)) return 0;
+    if (location.startsWith(SparrowConstants.routeExplore)) return 1;
+    if (location.startsWith(SparrowConstants.routeDms)) return 3;
+    if (location.startsWith(SparrowConstants.routeProfile)) return 4;
+    // Reels are not a nav tab — highlight nothing rather than a wrong tab
+    if (location.startsWith(SparrowConstants.routeReels)) return -1;
 
     return 0;
   }
@@ -181,13 +187,13 @@ class _NavItem extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
           child: AnimatedContainer(
-            duration: RippleConstants.animationFast,
+            duration: SparrowConstants.animationFast,
             curve: Curves.easeInOut,
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
             child: AnimatedSwitcher(
-              duration: RippleConstants.animationFast,
+              duration: SparrowConstants.animationFast,
               transitionBuilder: (child, animation) => ScaleTransition(
                 scale: animation,
                 child: child,
@@ -199,8 +205,8 @@ class _NavItem extends StatelessWidget {
                 height: 28,
                 colorFilter: ColorFilter.mode(
                   isActive
-                      ? RippleColors.textPrimary
-                      : RippleColors.textSecondary,
+                      ? SparrowColors.textPrimary
+                      : SparrowColors.textSecondary,
                   BlendMode.srcIn,
                 ),
               ),
@@ -225,20 +231,20 @@ class _CreateCenterButton extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
             child: Container(
               width: 56,
               height: 56,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: RippleColors.brandGradient,
+                  colors: SparrowColors.brandGradient,
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: RippleColors.primary.withValues(alpha: 0.4),
+                    color: SparrowColors.primary.withValues(alpha: 0.4),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -259,12 +265,12 @@ class _CreateCenterButton extends StatelessWidget {
 }
 
 class _CreateOptionsSheet extends StatelessWidget {
-  final VoidCallback onCreatePost;
+  final VoidCallback onCreateChirp;
   final VoidCallback onCreateReel;
   final VoidCallback onCreateStory;
 
   const _CreateOptionsSheet({
-    required this.onCreatePost,
+    required this.onCreateChirp,
     required this.onCreateReel,
     required this.onCreateStory,
   });
@@ -273,9 +279,9 @@ class _CreateOptionsSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: RippleColors.surface,
+        color: SparrowColors.surface,
         borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(RippleConstants.borderRadiusXLarge),
+          top: Radius.circular(SparrowConstants.borderRadiusXLarge),
         ),
       ),
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
@@ -287,7 +293,7 @@ class _CreateOptionsSheet extends StatelessWidget {
             width: 40,
             height: 4,
             decoration: BoxDecoration(
-              color: RippleColors.divider,
+              color: SparrowColors.divider,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -303,21 +309,21 @@ class _CreateOptionsSheet extends StatelessWidget {
           // Options
           _CreateOption(
             iconAsset: 'assets/icons/photo_library.svg',
-            iconBgColor: RippleColors.primary,
-            title: 'Post',
+            iconBgColor: SparrowColors.primary,
+            title: 'Chirp',
             subtitle: 'Share photos and videos',
-            onTap: onCreatePost,
+            onTap: onCreateChirp,
           ),
           _CreateOption(
             iconAsset: 'assets/icons/video.svg',
-            iconBgColor: RippleColors.tertiary,
+            iconBgColor: SparrowColors.tertiary,
             title: 'Reel',
             subtitle: 'Create short videos',
             onTap: onCreateReel,
           ),
           _CreateOption(
             iconAsset: 'assets/icons/plus_circle.svg',
-            iconBgColor: RippleColors.quaternary,
+            iconBgColor: SparrowColors.quaternary,
             title: 'Story',
             subtitle: 'Share moments that disappear',
             onTap: onCreateStory,
@@ -351,7 +357,7 @@ class _CreateOption extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(RippleConstants.borderRadiusLarge),
+        borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
           child: Row(
@@ -361,7 +367,7 @@ class _CreateOption extends StatelessWidget {
                 height: 52,
                 decoration: BoxDecoration(
                   color: iconBgColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(RippleConstants.borderRadiusMedium),
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
                 ),
                 child: SvgPicture.asset(
                   iconAsset,
@@ -385,7 +391,7 @@ class _CreateOption extends StatelessWidget {
                     Text(
                       subtitle,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: RippleColors.textSecondary,
+                        color: SparrowColors.textSecondary,
                       ),
                     ),
                   ],
@@ -395,7 +401,7 @@ class _CreateOption extends StatelessWidget {
                 'assets/icons/chevron_right.svg',
                 width: 22,
                 height: 22,
-                colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
               ),
             ],
           ),

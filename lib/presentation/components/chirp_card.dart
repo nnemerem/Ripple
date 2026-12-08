@@ -1,27 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:sparrow/presentation/components/flutters_list_sheet.dart';
+import 'package:sparrow/presentation/components/double_tap_flutter_burst.dart';
+import 'package:sparrow/presentation/components/animated_action_button.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:video_player/video_player.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import '../config/theme.dart';
-import '../config/constants.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
 
-typedef LikeCallback = void Function(String postId, bool currentlyLiked);
-typedef SaveCallback = void Function(String postId);
-typedef ShareCallback = void Function(String postId);
+typedef FlutterCallback = void Function(String chirpId, bool currentlyFluttered);
+typedef SaveCallback = void Function(String chirpId);
+typedef ShareCallback = void Function(String chirpId);
 typedef TapCallback = void Function();
 
-class PostCard extends StatelessWidget {
-  final Map<String, dynamic> post;
-  final LikeCallback onLike;
+class ChirpCard extends StatelessWidget {
+  final Map<String, dynamic> chirp;
+  final bool isSaved;
+  final FlutterCallback onFlutter;
   final SaveCallback onSave;
   final ShareCallback onShare;
   final TapCallback onTap;
 
-  const PostCard({
+  const ChirpCard({
     super.key,
-    required this.post,
-    required this.onLike,
+    required this.chirp,
+    this.isSaved = false,
+    required this.onFlutter,
     required this.onSave,
     required this.onShare,
     required this.onTap,
@@ -29,55 +35,54 @@ class PostCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final userId = post['user_id'] as String?;
-    final profile = post['profiles'] as Map<String, dynamic>?;
+    final profile = chirp['profiles'] as Map<String, dynamic>?;
     final mediaUrls = _getMediaUrls();
     final isCarousel = mediaUrls.length > 1;
-    final likesCount = _getLikesCount();
+    final fluttersCount = _getFluttersCount();
     final commentsCount = _getCommentsCount();
     final isLiked = _getIsLiked();
-    final caption = post['caption'] as String?;
-    final location = post['location'] as String?;
-    final createdAt = post['created_at'] as String?;
+    final caption = chirp['caption'] as String?;
+    final location = chirp['location'] as String?;
+    final createdAt = chirp['created_at'] as String?;
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
-        color: RippleColors.background,
+        color: SparrowColors.background,
         border: Border(
-          bottom: BorderSide(color: RippleColors.divider, width: 0.5),
+          bottom: BorderSide(color: SparrowColors.divider, width: 0.5),
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Header
-          _buildHeader(profile, location, createdAt),
+          _buildHeader(context, profile, location, createdAt),
 
           // Media (image/video/carousel)
-          _buildMedia(mediaUrls, isCarousel),
+          _buildMedia(context, mediaUrls, isCarousel),
 
           // Actions
-          _buildActions(likesCount, commentsCount, isLiked),
+          _buildActions(context, fluttersCount, commentsCount, isLiked),
 
-          // Likes count
-          if (likesCount > 0) _buildLikesCount(likesCount),
+          // Flutters count
+          if (fluttersCount > 0) _buildFluttersCount(context, fluttersCount),
 
           // Caption
-          if (caption != null && caption.isNotEmpty) _buildCaption(profile, caption),
+          if (caption != null && caption.isNotEmpty) _buildCaption(context, profile, caption),
 
           // Comments preview
-          if (commentsCount > 0) _buildCommentsPreview(commentsCount),
+          if (commentsCount > 0) _buildCommentsPreview(context, commentsCount),
 
           // Timestamp
-          if (createdAt != null) _buildTimestamp(createdAt),
+          if (createdAt != null) _buildTimestamp(context, createdAt),
         ],
       ),
     );
   }
 
   List<String> _getMediaUrls() {
-    final media = post['media'] as List<dynamic>?;
+    final media = chirp['media'] as List<dynamic>?;
     if (media == null) return [];
 
     return media
@@ -86,16 +91,16 @@ class PostCard extends StatelessWidget {
         .toList();
   }
 
-  int _getLikesCount() {
-    final likes = post['likes'];
-    if (likes is Map && likes['count'] != null) {
-      return likes['count'] as int;
+  int _getFluttersCount() {
+    final flutters = chirp['likes'];
+    if (flutters is Map && flutters['count'] != null) {
+      return flutters['count'] as int;
     }
     return 0;
   }
 
   int _getCommentsCount() {
-    final comments = post['comments'];
+    final comments = chirp['comments'];
     if (comments is Map && comments['count'] != null) {
       return comments['count'] as int;
     }
@@ -103,7 +108,7 @@ class PostCard extends StatelessWidget {
   }
 
   bool _getIsLiked() {
-    final isLiked = post['is_liked'];
+    final isLiked = chirp['is_liked'];
     if (isLiked is List) {
       return isLiked.isNotEmpty;
     }
@@ -111,6 +116,7 @@ class PostCard extends StatelessWidget {
   }
 
   Widget _buildHeader(
+    BuildContext context,
     Map<String, dynamic>? profile,
     String? location,
     String? createdAt,
@@ -122,13 +128,12 @@ class PostCard extends StatelessWidget {
           // Avatar
           GestureDetector(
             onTap: () {
-              if (profile?['username'] != null) {
-                // TODO: Navigate to user profile
-              }
+              final username = profile?['username'] as String?;
+              if (username != null) context.go('/user/$username');
             },
             child: CircleAvatar(
-              radius: RippleConstants.avatarSizeMedium / 2,
-              backgroundColor: RippleColors.surfaceVariant,
+              radius: SparrowConstants.avatarSizeMedium / 2,
+              backgroundColor: SparrowColors.surfaceVariant,
               backgroundImage: profile?['avatar_url'] != null
                   ? CachedNetworkImageProvider(profile!['avatar_url'])
                   : null,
@@ -136,7 +141,7 @@ class PostCard extends StatelessWidget {
                   ? Text(
                       profile?['username']?[0]?.toUpperCase() ?? '?',
                       style: const TextStyle(
-                        color: RippleColors.textPrimary,
+                        color: SparrowColors.textPrimary,
                         fontWeight: FontWeight.w600,
                         fontSize: 14,
                       ),
@@ -149,9 +154,8 @@ class PostCard extends StatelessWidget {
           Expanded(
             child: GestureDetector(
               onTap: () {
-                if (profile?['username'] != null) {
-                  // TODO: Navigate to user profile
-                }
+                final username = profile?['username'] as String?;
+                if (username != null) context.go('/user/$username');
               },
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -168,7 +172,7 @@ class PostCard extends StatelessWidget {
                     Text(
                       location,
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: RippleColors.textSecondary,
+                        color: SparrowColors.textSecondary,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -184,14 +188,33 @@ class PostCard extends StatelessWidget {
               width: 24,
               height: 24,
             ),
-            color: RippleColors.surface,
+            color: SparrowColors.surface,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(RippleConstants.borderRadiusLarge),
+              borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
             ),
             onSelected: (value) {
-              // TODO: Handle menu actions
+              if (value == 'copy_link') {
+                onShare(chirp['id'] as String);
+              } else if (value == 'report') {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Thanks — our team reviews reports'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              }
             },
             itemBuilder: (context) => [
+              PopupMenuItem(
+                value: 'copy_link',
+                child: Row(
+                  children: [
+                    SvgPicture.asset('assets/icons/link.svg', width: 18, height: 18),
+                    const SizedBox(width: 12),
+                    const Text('Copy link'),
+                  ],
+                ),
+              ),
               PopupMenuItem(
                 value: 'report',
                 child: Row(
@@ -202,26 +225,6 @@ class PostCard extends StatelessWidget {
                   ],
                 ),
               ),
-              PopupMenuItem(
-                value: 'hide',
-                child: Row(
-                  children: [
-                    SvgPicture.asset('assets/icons/visibility_off.svg', width: 18, height: 18),
-                    const SizedBox(width: 12),
-                    const Text('Hide'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'unfollow',
-                child: Row(
-                  children: [
-                    SvgPicture.asset('assets/icons/block.svg', width: 18, height: 18),
-                    const SizedBox(width: 12),
-                    const Text('Unfollow'),
-                  ],
-                ),
-              ),
             ],
           ),
         ],
@@ -229,22 +232,27 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  Widget _buildMedia(List<String> mediaUrls, bool isCarousel) {
+  Widget _buildMedia(BuildContext context, List<String> mediaUrls, bool isCarousel) {
     if (mediaUrls.isEmpty) return const SizedBox.shrink();
 
     if (isCarousel) {
-      return _buildCarousel(mediaUrls);
+      return _buildCarousel(context, mediaUrls);
     }
 
     // Single media
     final mediaUrl = mediaUrls.first;
-    final isVideo = post['media']?.firstWhere(
+    final isVideo = chirp['media']?.firstWhere(
       (m) => m['url'] == mediaUrl,
       orElse: () => <String, dynamic>{},
     )['type'] == 'video';
 
-    return GestureDetector(
+    return DoubleTapFlutterBurst(
       onTap: onTap,
+      onDoubleTap: () {
+        // Instagram parity: double-tap on media flutters the chirp.
+        final fluttered = _getIsLiked();
+        if (!fluttered) onFlutter(chirp['id'] as String, false);
+      },
       child: Stack(
         fit: StackFit.passthrough,
         children: [
@@ -258,23 +266,23 @@ class PostCard extends StatelessWidget {
               width: double.infinity,
               height: MediaQuery.of(context).size.width,
               placeholder: (context, url) => Container(
-                color: RippleColors.surfaceVariant,
+                color: SparrowColors.surfaceVariant,
                 height: MediaQuery.of(context).size.width,
                 child: Center(
                   child: CircularProgressIndicator(
-                    color: RippleColors.primary,
+                    color: SparrowColors.primary,
                     strokeWidth: 2,
                   ),
                 ),
               ),
               errorWidget: (context, url, error) => Container(
-                color: RippleColors.surfaceVariant,
+                color: SparrowColors.surfaceVariant,
                 height: MediaQuery.of(context).size.width,
                 child: SvgPicture.asset(
                   'assets/icons/photo_library.svg',
                   width: 64,
                   height: 64,
-                  colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                  colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
                 ),
               ),
             ),
@@ -301,21 +309,26 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  Widget _buildCarousel(List<String> mediaUrls) {
+  Widget _buildCarousel(BuildContext context, List<String> mediaUrls) {
     return SizedBox(
       height: MediaQuery.of(context).size.width,
       child: PageView.builder(
         itemCount: mediaUrls.length,
         itemBuilder: (context, index) {
           final mediaUrl = mediaUrls[index];
-          final mediaItem = post['media']?.firstWhere(
+          final mediaItem = chirp['media']?.firstWhere(
             (m) => m['url'] == mediaUrl,
             orElse: () => <String, dynamic>{},
           );
           final isVideo = mediaItem?['type'] == 'video';
 
-          return GestureDetector(
+          return DoubleTapFlutterBurst(
+            key: ValueKey(mediaUrl),
             onTap: onTap,
+            onDoubleTap: () {
+              final fluttered = _getIsLiked();
+              if (!fluttered) onFlutter(chirp['id'] as String, false);
+            },
             child: isVideo
                 ? _VideoPlayerWidget(videoUrl: mediaUrl)
                 : CachedNetworkImage(
@@ -323,21 +336,21 @@ class PostCard extends StatelessWidget {
                     fit: BoxFit.cover,
                     width: double.infinity,
                     placeholder: (context, url) => Container(
-                      color: RippleColors.surfaceVariant,
+                      color: SparrowColors.surfaceVariant,
                       child: Center(
                         child: CircularProgressIndicator(
-                          color: RippleColors.primary,
+                          color: SparrowColors.primary,
                           strokeWidth: 2,
                         ),
                       ),
                     ),
                     errorWidget: (context, url, error) => Container(
-                      color: RippleColors.surfaceVariant,
+                      color: SparrowColors.surfaceVariant,
                       child: SvgPicture.asset(
                         'assets/icons/photo_library.svg',
                         width: 64,
                         height: 64,
-                        colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                        colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
                       ),
                     ),
                   ),
@@ -347,25 +360,23 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  Widget _buildActions(int likesCount, int commentsCount, bool isLiked) {
+  Widget _buildActions(BuildContext context, int fluttersCount, int commentsCount, bool isLiked) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       child: Row(
         children: [
-          // Like
-          IconButton(
+          // Flutter
+          AnimatedActionButton(
             icon: SvgPicture.asset(
               isLiked ? 'assets/icons/heart_filled.svg' : 'assets/icons/heart.svg',
               width: 28,
               height: 28,
               colorFilter: ColorFilter.mode(
-                isLiked ? RippleColors.error : RippleColors.textPrimary,
+                isLiked ? SparrowColors.error : SparrowColors.textPrimary,
                 BlendMode.srcIn,
               ),
             ),
-            onPressed: () => onLike(post['id'] as String, isLiked),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            onTap: () => onFlutter(chirp['id'] as String, isLiked),
           ),
           const SizedBox(width: 4),
           // Comment
@@ -387,36 +398,42 @@ class PostCard extends StatelessWidget {
               width: 28,
               height: 28,
             ),
-            onPressed: () => onShare(post['id'] as String),
+            onPressed: () => onShare(chirp['id'] as String),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           ),
           const Spacer(),
           // Save
-          IconButton(
+          AnimatedActionButton(
             icon: SvgPicture.asset(
-              'assets/icons/bookmark.svg',
+              isSaved ? 'assets/icons/bookmark_filled.svg' : 'assets/icons/bookmark.svg',
               width: 28,
               height: 28,
+              colorFilter: isSaved
+                  ? const ColorFilter.mode(Colors.white, BlendMode.srcIn)
+                  : null,
             ),
-            onPressed: () => onSave(post['id'] as String),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            onTap: () => onSave(chirp['id'] as String),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildLikesCount(int count) {
+  Widget _buildFluttersCount(BuildContext context, int count) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: GestureDetector(
         onTap: () {
-          // TODO: Show likes list
+          FluttersListSheet.show(
+            context,
+            table: 'post_likes',
+            idColumn: 'post_id',
+            id: chirp['id'] as String,
+          );
         },
         child: Text(
-          '${_formatCount(count)} likes',
+          '${_formatCount(count)} flutters',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
             fontWeight: FontWeight.w600,
           ),
@@ -425,13 +442,13 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  Widget _buildCaption(Map<String, dynamic>? profile, String caption) {
+  Widget _buildCaption(BuildContext context, Map<String, dynamic>? profile, String caption) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: RichText(
         text: TextSpan(
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: RippleColors.textPrimary,
+            color: SparrowColors.textPrimary,
             height: 1.4,
           ),
           children: [
@@ -448,7 +465,7 @@ class PostCard extends StatelessWidget {
     );
   }
 
-  Widget _buildCommentsPreview(int count) {
+  Widget _buildCommentsPreview(BuildContext context, int count) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: GestureDetector(
@@ -456,20 +473,20 @@ class PostCard extends StatelessWidget {
         child: Text(
           'View all ${_formatCount(count)} comments',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: RippleColors.textSecondary,
+            color: SparrowColors.textSecondary,
           ),
         ),
       ),
     );
   }
 
-  Widget _buildTimestamp(String createdAt) {
+  Widget _buildTimestamp(BuildContext context, String createdAt) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Text(
         _formatTimestamp(createdAt),
         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: RippleColors.textTertiary,
+          color: SparrowColors.textTertiary,
         ),
       ),
     );
@@ -535,11 +552,11 @@ class _VideoPlayerWidgetState extends State<_VideoPlayerWidget> {
   Widget build(BuildContext context) {
     if (!_isInitialized) {
       return Container(
-        color: RippleColors.surfaceVariant,
+        color: SparrowColors.surfaceVariant,
         height: MediaQuery.of(context).size.width,
         child: Center(
           child: CircularProgressIndicator(
-            color: RippleColors.primary,
+            color: SparrowColors.primary,
             strokeWidth: 2,
           ),
         ),

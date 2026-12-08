@@ -2,12 +2,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../services/supabase_service.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/core/models/story_element.dart';
+import 'package:sparrow/services/supabase_service.dart';
 
 class CreateStoryScreen extends StatefulWidget {
   const CreateStoryScreen({super.key});
@@ -35,6 +35,10 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
     fontWeight: FontWeight.w500,
   );
 
+  // Sticker state
+  final List<StoryPoll> _polls = [];
+  final List<StoryQuestion> _questions = [];
+
   @override
   void dispose() {
     _controller?.dispose();
@@ -52,14 +56,14 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
 
         if (isVideo) {
           final duration = await _getVideoDuration(file);
-          if (duration.inSeconds > RippleConstants.maxStoryDurationSeconds) {
+          if (duration.inSeconds > SparrowConstants.maxStoryDurationSeconds) {
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
-                    'Video must be ${RippleConstants.maxStoryDurationSeconds} seconds or less',
+                    'Video must be ${SparrowConstants.maxStoryDurationSeconds} seconds or less',
                   ),
-                  backgroundColor: RippleColors.error,
+                  backgroundColor: SparrowColors.error,
                   behavior: SnackBarBehavior.floating,
                 ),
               );
@@ -83,7 +87,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to pick media: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -146,12 +150,61 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
     );
   }
 
+  void _addPoll() {
+    showDialog(
+      context: context,
+      builder: (context) => _PollEditorDialog(
+        onSave: (question, options) {
+          setState(() {
+            final poll = StoryPoll(
+              question: question,
+              options: options,
+            );
+            _polls.add(poll);
+            _elements.add(StoryElement(
+              type: StoryElementType.sticker,
+              content: question,
+              position: Offset(
+                MediaQuery.of(context).size.width / 2 - 100,
+                MediaQuery.of(context).size.height / 2 - 60,
+              ),
+              poll: poll,
+            ));
+          });
+        },
+      ),
+    );
+  }
+
+  void _addQuestion() {
+    showDialog(
+      context: context,
+      builder: (context) => _QuestionEditorDialog(
+        onSave: (prompt) {
+          setState(() {
+            final question = StoryQuestion(prompt: prompt);
+            _questions.add(question);
+            _elements.add(StoryElement(
+              type: StoryElementType.sticker,
+              content: prompt,
+              position: Offset(
+                MediaQuery.of(context).size.width / 2 - 100,
+                MediaQuery.of(context).size.height / 2 - 60,
+              ),
+              question: question,
+            ));
+          });
+        },
+      ),
+    );
+  }
+
   Future<void> _postStory() async {
     if (_selectedMedia == null && _elements.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Please add a photo, video, or text'),
-          backgroundColor: RippleColors.error,
+          backgroundColor: SparrowColors.error,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -174,7 +227,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
         final fileName = '${currentUserId}_story_${DateTime.now().millisecondsSinceEpoch}.${isVideo ? 'mp4' : 'jpg'}';
 
         mediaUrl = await SupabaseService().uploadFile(
-          bucket: RippleConstants.bucketStories,
+          bucket: SparrowConstants.bucketStories,
           path: fileName,
           bytes: bytes,
           contentType: isVideo ? 'video/mp4' : 'image/jpeg',
@@ -182,12 +235,15 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
 
         if (!isVideo) {
           thumbnailUrl = mediaUrl;
+        } else {
+          // Video stories: no thumbnail is generated yet; the UI falls back
+          // to the video URL.
+          thumbnailUrl = null;
         }
-        // TODO: Generate thumbnail for video
       }
 
       // Create story
-      await SupabaseService().client.from(RippleConstants.tableStories).insert({
+      await SupabaseService().client.from(SparrowConstants.tableStories).insert({
         'user_id': currentUserId,
         'media_url': mediaUrl,
         'thumbnail_url': thumbnailUrl,
@@ -212,8 +268,8 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to post story: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            content: Text('Failed to chirp story: ${e.toString()}'),
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -278,7 +334,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
                   height: 100,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: RippleColors.brandGradient,
+                      colors: SparrowColors.brandGradient,
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
@@ -302,7 +358,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
                 const SizedBox(height: 8),
                 Text(
                   'Share moments that disappear after 24 hours',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: RippleColors.textSecondary),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: SparrowColors.textSecondary),
                 ),
               ],
             ),
@@ -319,27 +375,36 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
   }
 
   Widget _buildGalleryGrid() {
-    // In a real app, this would show the user's recent photos/videos
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 4,
-        mainAxisSpacing: 4,
-      ),
-      itemCount: 12,
-      itemBuilder: (context, index) => Container(
-        decoration: BoxDecoration(
-          color: RippleColors.surfaceVariant,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Center(
-          child: SvgPicture.asset(
-            'assets/icons/photo_library.svg',
-            width: 32,
-            height: 32,
-            colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
-          ),
+    // Gallery picking uses _pickMedia (system picker); no fake recent-media
+    // strip — an honest empty state instead of invented tiles.
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SvgPicture.asset(
+              'assets/icons/photo_library.svg',
+              width: 56,
+              height: 56,
+              colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Nothing picked yet',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: SparrowColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Use the camera button above to pick a photo or video',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: SparrowColors.textTertiary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
         ),
       ),
     );
@@ -366,7 +431,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
                           child: VideoPlayer(_controller!),
                         ),
                       )
-                    : Center(child: CircularProgressIndicator(color: RippleColors.primary))
+                    : Center(child: CircularProgressIndicator(color: SparrowColors.primary))
                 : Image.file(
                     _selectedMedia!,
                     fit: BoxFit.cover,
@@ -416,9 +481,9 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
                 children: [
                   Colors.black,
                   Colors.white,
-                  RippleColors.primary,
-                  RippleColors.tertiary,
-                  RippleColors.quaternary,
+                  SparrowColors.primary,
+                  SparrowColors.tertiary,
+                  SparrowColors.quaternary,
                 ].map((color) => GestureDetector(
                   onTap: () => setState(() => _backgroundColor = color),
                   child: Container(
@@ -453,25 +518,14 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
                 onTap: _addText,
               ),
               _ToolbarButton(
-                iconAsset: 'assets/icons/draw.svg',
-                label: 'Draw',
-                onTap: () {
-                  // TODO: Drawing tool
-                },
-              ),
-              _ToolbarButton(
                 iconAsset: 'assets/icons/sticker.svg',
-                label: 'Stickers',
-                onTap: () {
-                  // TODO: Stickers
-                },
+                label: 'Poll',
+                onTap: _addPoll,
               ),
               _ToolbarButton(
-                iconAsset: 'assets/icons/music.svg',
-                label: 'Music',
-                onTap: () {
-                  // TODO: Music
-                },
+                iconAsset: 'assets/icons/help.svg',
+                label: 'Question',
+                onTap: _addQuestion,
               ),
             ],
           ),
@@ -524,33 +578,6 @@ class _ToolbarButton extends StatelessWidget {
   }
 }
 
-enum StoryElementType { text, sticker, drawing }
-
-class StoryElement {
-  final StoryElementType type;
-  final String content;
-  final TextStyle? style;
-  final Offset position;
-
-  StoryElement({
-    required this.type,
-    required this.content,
-    this.style,
-    required this.position,
-  });
-
-  Map<String, dynamic> toJson() => {
-    'type': type.name,
-    'content': content,
-    'style': style != null ? {
-      'color': style!.color?.value.toRadixString(16),
-      'fontSize': style!.fontSize,
-      'fontWeight': style!.fontWeight?.index,
-    } : null,
-    'position': {'x': position.dx, 'y': position.dy},
-  };
-}
-
 class _TextEditorDialog extends StatefulWidget {
   final String? initialText;
   final TextStyle initialStyle;
@@ -572,9 +599,9 @@ class _TextEditorDialogState extends State<_TextEditorDialog> {
   final List<Color> _colors = [
     Colors.white,
     Colors.black,
-    RippleColors.primary,
-    RippleColors.tertiary,
-    RippleColors.quaternary,
+    SparrowColors.primary,
+    SparrowColors.tertiary,
+    SparrowColors.quaternary,
     Colors.red,
     Colors.green,
     Colors.blue,
@@ -598,9 +625,9 @@ class _TextEditorDialogState extends State<_TextEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: RippleColors.surface,
+      backgroundColor: SparrowColors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(RippleConstants.borderRadiusXLarge),
+        borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusXLarge),
       ),
       title: const Text('Add Text', style: TextStyle(color: Colors.white)),
       content: SizedBox(
@@ -615,20 +642,20 @@ class _TextEditorDialogState extends State<_TextEditorDialog> {
               style: _currentStyle.copyWith(color: Colors.white),
               decoration: InputDecoration(
                 hintText: 'Type something...',
-                hintStyle: TextStyle(color: RippleColors.textTertiary),
+                hintStyle: TextStyle(color: SparrowColors.textTertiary),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RippleConstants.borderRadiusMedium),
-                  borderSide: BorderSide(color: RippleColors.border),
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+                  borderSide: BorderSide(color: SparrowColors.border),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RippleConstants.borderRadiusMedium),
-                  borderSide: BorderSide(color: RippleColors.primary),
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+                  borderSide: BorderSide(color: SparrowColors.primary),
                 ),
               ),
               autofocus: true,
             ),
             const SizedBox(height: 16),
-            Text('Color', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: RippleColors.textSecondary)),
+            Text('Color', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: SparrowColors.textSecondary)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -648,7 +675,7 @@ class _TextEditorDialogState extends State<_TextEditorDialog> {
               )).toList(),
             ),
             const SizedBox(height: 16),
-            Text('Style', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: RippleColors.textSecondary)),
+            Text('Style', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: SparrowColors.textSecondary)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -687,7 +714,227 @@ class _TextEditorDialogState extends State<_TextEditorDialog> {
               Navigator.pop(context);
             }
           },
-          style: ElevatedButton.styleFrom(backgroundColor: RippleColors.primary),
+          style: ElevatedButton.styleFrom(backgroundColor: SparrowColors.primary),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dialog for creating a poll sticker.
+class _PollEditorDialog extends StatefulWidget {
+  final ValueCallback2<String, List<String>> onSave;
+
+  const _PollEditorDialog({required this.onSave});
+
+  @override
+  State<_PollEditorDialog> createState() => _PollEditorDialogState();
+}
+
+typedef ValueCallback2<T1, T2> = void Function(T1, T2);
+
+class _PollEditorDialogState extends State<_PollEditorDialog> {
+  final _questionController = TextEditingController();
+  final List<TextEditingController> _optionControllers = [
+    TextEditingController(),
+    TextEditingController(),
+  ];
+
+  @override
+  void dispose() {
+    _questionController.dispose();
+    for (final c in _optionControllers) c.dispose();
+    super.dispose();
+  }
+
+  void _addOption() {
+    setState(() => _optionControllers.add(TextEditingController()));
+  }
+
+  void _removeOption(int index) {
+    if (_optionControllers.length > 2) {
+      setState(() {
+        _optionControllers[index].dispose();
+        _optionControllers.removeAt(index);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: SparrowColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusXLarge),
+      ),
+      title: const Text('Poll', style: TextStyle(color: Colors.white)),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _questionController,
+              maxLines: 2,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Ask a question...',
+                hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+                  borderSide: BorderSide(color: SparrowColors.border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+                  borderSide: BorderSide(color: SparrowColors.primary),
+                ),
+              ),
+              autofocus: true,
+            ),
+            const SizedBox(height: 16),
+            ..._optionControllers.asMap().entries.map((entry) {
+              final index = entry.key;
+              final controller = entry.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: controller,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: 'Option ${index + 1}',
+                          hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+                            borderSide: BorderSide(color: SparrowColors.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+                            borderSide: BorderSide(color: SparrowColors.primary),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_optionControllers.length > 2)
+                      GestureDetector(
+                        onTap: () => _removeOption(index),
+                        child: Icon(Icons.close, color: SparrowColors.error, size: 20),
+                      ),
+                  ],
+                ),
+              );
+            }).toList(),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _addOption,
+                child: Text(
+                  'Add option',
+                  style: TextStyle(color: SparrowColors.primary, fontSize: 12),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final question = _questionController.text.trim();
+            final options = _optionControllers
+                .map((c) => c.text.trim())
+                .where((t) => t.isNotEmpty)
+                .toList();
+            if (question.isNotEmpty && options.length >= 2) {
+              widget.onSave(question, options);
+              Navigator.pop(context);
+            }
+          },
+          style: ElevatedButton.styleFrom(backgroundColor: SparrowColors.primary),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dialog for creating a question sticker.
+class _QuestionEditorDialog extends StatefulWidget {
+  final ValueCallback1<String> onSave;
+
+  const _QuestionEditorDialog({required this.onSave});
+
+  @override
+  State<_QuestionEditorDialog> createState() => _QuestionEditorDialogState();
+}
+
+typedef ValueCallback1<T> = void Function(T);
+
+class _QuestionEditorDialogState extends State<_QuestionEditorDialog> {
+  final _promptController = TextEditingController();
+
+  @override
+  void dispose() {
+    _promptController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: SparrowColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusXLarge),
+      ),
+      title: const Text('Question', style: TextStyle(color: Colors.white)),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _promptController,
+              maxLines: 2,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Ask a question...',
+                hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+                  borderSide: BorderSide(color: SparrowColors.border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+                  borderSide: BorderSide(color: SparrowColors.primary),
+                ),
+              ),
+              autofocus: true,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final prompt = _promptController.text.trim();
+            if (prompt.isNotEmpty) {
+              widget.onSave(prompt);
+              Navigator.pop(context);
+            }
+          },
+          style: ElevatedButton.styleFrom(backgroundColor: SparrowColors.primary),
           child: const Text('Done'),
         ),
       ],
@@ -713,16 +960,16 @@ class _StyleButton extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? RippleColors.primary : RippleColors.surfaceVariant,
-          borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+          color: isSelected ? SparrowColors.primary : SparrowColors.surfaceVariant,
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
           border: Border.all(
-            color: isSelected ? RippleColors.primary : RippleColors.border,
+            color: isSelected ? SparrowColors.primary : SparrowColors.border,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: isSelected ? Colors.white : RippleColors.textPrimary,
+            color: isSelected ? Colors.white : SparrowColors.textPrimary,
             fontWeight: FontWeight.w500,
             fontSize: 12,
           ),

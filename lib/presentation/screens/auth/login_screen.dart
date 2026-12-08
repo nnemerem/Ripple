@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../config/router.dart';
-import '../../services/supabase_service.dart';
-import '../../core/utils/auth_guard.dart';
-import '../../core/utils/guest_mode.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
+import 'package:sparrow/core/utils/guest_mode.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -41,14 +39,24 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
       if (mounted) {
-        context.go(RippleConstants.routeFeed);
+        context.go(SparrowConstants.routeFeed);
+      }
+    } on ConfigurationException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: SparrowColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     } on AuthException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(e.message),
-            backgroundColor: RippleColors.error,
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -58,7 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('An error occurred. Please try again.'),
-            backgroundColor: RippleColors.error,
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -73,7 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: RippleColors.background,
+      backgroundColor: SparrowColors.background,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -85,16 +93,41 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Logo
+                    // Brand mark + wordmark
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          width: 104,
+                          height: 104,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: [
+                                SparrowColors.primary.withValues(alpha: 0.30),
+                                Colors.transparent,
+                              ],
+                              center: Alignment.center,
+                              radius: 0.72,
+                            ),
+                          ),
+                        ),
+                        Image.asset(
+                          'assets/icons/app_icon.jpg',
+                          width: 64,
+                          height: 64,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
                     ShaderMask(
                       shaderCallback: (bounds) => LinearGradient(
-                        colors: RippleColors.brandGradient,
+                        colors: SparrowColors.brandGradient,
                       ).createShader(bounds),
                       child: Text(
-                        RippleConstants.appName,
+                        SparrowConstants.appName,
                         style: const TextStyle(
-                          fontFamily: 'Billabong',
-                          fontSize: 52,
+                                                    fontSize: 52,
                           fontWeight: FontWeight.w400,
                           color: Colors.white,
                           letterSpacing: 1,
@@ -109,7 +142,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.email],
-                      style: const TextStyle(color: RippleColors.textPrimary),
+                      style: const TextStyle(color: SparrowColors.textPrimary),
                       decoration: const InputDecoration(
                         labelText: 'Email',
                         hintText: 'Enter your email',
@@ -119,7 +152,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter your email';
                         }
-                        if (!RippleConstants.emailRegex.hasMatch(value.trim())) {
+                        if (!SparrowConstants.emailRegex.hasMatch(value.trim())) {
                           return 'Please enter a valid email';
                         }
                         return null;
@@ -133,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
                       autofillHints: const [AutofillHints.password],
-                      style: const TextStyle(color: RippleColors.textPrimary),
+                      style: const TextStyle(color: SparrowColors.textPrimary),
                       decoration: InputDecoration(
                         labelText: 'Password',
                         hintText: 'Enter your password',
@@ -143,7 +176,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             _obscurePassword
                                 ? Icons.visibility_off_outlined
                                 : Icons.visibility_outlined,
-                            color: RippleColors.textSecondary,
+                            color: SparrowColors.textSecondary,
                           ),
                           onPressed: () =>
                               setState(() => _obscurePassword = !_obscurePassword),
@@ -195,17 +228,17 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Divider
                     Row(
                       children: [
-                        const Expanded(child: Divider(color: RippleColors.divider)),
+                        const Expanded(child: Divider(color: SparrowColors.divider)),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: Text(
                             'OR',
                             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: RippleColors.textTertiary,
+                              color: SparrowColors.textTertiary,
                             ),
                           ),
                         ),
-                        const Expanded(child: Divider(color: RippleColors.divider)),
+                        const Expanded(child: Divider(color: SparrowColors.divider)),
                       ],
                     ),
                     const SizedBox(height: 24),
@@ -217,11 +250,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         Text(
                           'Don\'t have an account? ',
                           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: RippleColors.textSecondary,
+                            color: SparrowColors.textSecondary,
                           ),
                         ),
                         TextButton(
-                          onPressed: () => context.go(RippleConstants.routeRegister),
+                          onPressed: () => context.go(SparrowConstants.routeRegister),
                           child: const Text('Sign Up'),
                         ),
                       ],
@@ -240,10 +273,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
                         ),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: RippleColors.textPrimary,
-                          side: BorderSide(color: RippleColors.border, width: 1),
+                          foregroundColor: SparrowColors.textPrimary,
+                          side: BorderSide(color: SparrowColors.border, width: 1),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(RippleConstants.borderRadiusLarge),
+                            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
                           ),
                         ),
                       ),
@@ -255,7 +288,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       'By continuing, you agree to our Terms of Service, Privacy Policy, and Cookies Policy.',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: RippleColors.textTertiary,
+                        color: SparrowColors.textTertiary,
                         height: 1.5,
                       ),
                     ),
@@ -277,9 +310,9 @@ class _LoginScreenState extends State<LoginScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          backgroundColor: RippleColors.surface,
+          backgroundColor: SparrowColors.surface,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(RippleConstants.borderRadiusXLarge),
+            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusXLarge),
           ),
           title: Text(
             'Reset Password',
@@ -291,7 +324,7 @@ class _LoginScreenState extends State<LoginScreen> {
               Text(
                 'Enter your email and we\'ll send you a link to reset your password.',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: RippleColors.textSecondary,
+                  color: SparrowColors.textSecondary,
                 ),
               ),
               const SizedBox(height: 16),
@@ -299,7 +332,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 controller: emailController,
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
-                style: const TextStyle(color: RippleColors.textPrimary),
+                style: const TextStyle(color: SparrowColors.textPrimary),
                 decoration: const InputDecoration(
                   labelText: 'Email',
                   hintText: 'Enter your email',
@@ -334,7 +367,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text('Error: ${e.toString()}'),
-                              backgroundColor: RippleColors.error,
+                              backgroundColor: SparrowColors.error,
                               behavior: SnackBarBehavior.floating,
                             ),
                           );
