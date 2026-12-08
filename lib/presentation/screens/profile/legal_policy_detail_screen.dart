@@ -453,4 +453,4 @@ class LegalPolicyDetailScreen extends StatelessWidget {
           'help by reporting violations and using our safety tools, including Hidden Words, Comment '
           'Filters, blocking, and restricting accounts.',
     },
-  };
+  };}

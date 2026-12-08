@@ -1988,8 +1988,6 @@ class SupabaseService {
         .select('*')
         .order('created_at', ascending: false)
         .limit(limit);
-        .order('created_at', ascending: false)
-        .limit(limit);
 
     if (status != null) {
       query = query.eq('status', status);
