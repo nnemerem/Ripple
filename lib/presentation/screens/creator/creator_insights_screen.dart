@@ -141,29 +141,31 @@ class _CreatorInsightsScreenState extends State<CreatorInsightsScreen> {
             ('90 days', '90d'),
           ].map((period) => Padding(
             padding: const EdgeInsets.only(left: 8),
-            child: ChoiceChip(
-              label: Text(
-                period.$2,
-                style: TextStyle(
+            child: InkWell(
+              onTap: () => setState(() => _selectedPeriod = period.$1),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
                   color: _selectedPeriod == period.$1
-                      ? SparrowColors.textOnPrimary
-                      : SparrowColors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-                selected: _selectedPeriod == period.$1,
-                onSelected: (_) => setState(() => _selectedPeriod = period.$1),
-                backgroundColor: SparrowColors.surfaceVariant,
-                selectedColor: SparrowColors.primary,
-                showCheckmark: false,
-                padding: EdgeInsets.zero,
-                shape: RoundedRectangleBorder(
+                      ? SparrowColors.primary
+                      : SparrowColors.surfaceVariant,
                   borderRadius: BorderRadius.circular(20),
-                  side: BorderSide(
+                  border: Border.all(
                     color: _selectedPeriod == period.$1
                         ? SparrowColors.primary
                         : SparrowColors.border,
                     width: 1,
+                  ),
+                ),
+                child: Text(
+                  period.$2,
+                  style: TextStyle(
+                    color: _selectedPeriod == period.$1
+                        ? SparrowColors.textOnPrimary
+                        : SparrowColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -460,26 +462,26 @@ class _PeriodChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          color: isSelected ? SparrowColors.textOnPrimary : SparrowColors.textSecondary,
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? SparrowColors.primary : SparrowColors.surfaceVariant,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? SparrowColors.primary : SparrowColors.border,
+            width: 1,
+          ),
         ),
-      ),
-      selected: isSelected,
-      onPressed: (_) => onTap(),
-      backgroundColor: SparrowColors.surfaceVariant,
-      selectedColor: SparrowColors.primary,
-      showCheckmark: false,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: isSelected ? SparrowColors.primary : SparrowColors.border,
-          width: 1,
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isSelected ? SparrowColors.textOnPrimary : SparrowColors.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     );

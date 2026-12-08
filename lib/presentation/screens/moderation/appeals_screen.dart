@@ -179,7 +179,6 @@ class _AppealsScreenState extends State<AppealsScreen> {
                         },
                       ),
                     ),
-      ),
       floatingActionButton: isGuest
           ? null
           : FloatingActionButton.extended(
@@ -188,7 +187,7 @@ class _AppealsScreenState extends State<AppealsScreen> {
               label: const Text('File Appeal'),
               backgroundColor: SparrowColors.primary,
             ),
-    );
+      ),
   }
 
   Widget _buildGuestState() {

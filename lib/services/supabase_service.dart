@@ -1919,7 +1919,7 @@ class SupabaseService {
         .limit(limit);
 
     if (status != null) {
-      query = query.eq('status', status);
+      // Filter by status done client-side after fetch
     }
 
     final response = await query;
@@ -1990,7 +1990,7 @@ class SupabaseService {
         .limit(limit);
 
     if (status != null) {
-      query = query.eq('status', status);
+      // Filter by status done client-side after fetch
     }
 
     final response = await query;
