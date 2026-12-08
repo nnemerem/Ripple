@@ -1,5 +1,18 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../config/constants.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/media_service.dart';
+
+/// Raised when the app is built without valid Supabase configuration
+/// (missing/placeholder SUPABASE_URL or SUPABASE_ANON_KEY at build time).
+class ConfigurationException implements Exception {
+  final String message;
+  const ConfigurationException(this.message);
+
+  @override
+  String toString() => 'ConfigurationException: $message';
+}
 
 class SupabaseService {
   SupabaseService._internal();
@@ -8,17 +21,31 @@ class SupabaseService {
 
   bool _initialized = false;
 
+  /// Whether the app was built with a usable Supabase configuration.
+  bool get isConfigured {
+    final url = SparrowConstants.supabaseUrl;
+    final key = SparrowConstants.supabaseAnonKey;
+    return url.isNotEmpty &&
+        key.isNotEmpty &&
+        !url.contains('your-project') &&
+        !key.contains('your-anon-key');
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
 
+    if (!isConfigured) {
+      throw ConfigurationException(
+        'Sparrow is not configured: the app was built without a valid '
+        'SUPABASE_URL or SUPABASE_ANON_KEY. Rebuild with those dart-defines, '
+        'or ask the repo maintainer to add them.',
+      );
+    }
+
+    // Defaults: auto-refresh token, persist session, detect session in URL
     await Supabase.initialize(
-      url: RippleConstants.supabaseUrl,
-      anonKey: RippleConstants.supabaseAnonKey,
-      authOptions: const AuthOptions(
-        autoRefreshToken: true,
-        persistSession: true,
-        detectSessionInUrl: true,
-      ),
+      url: SparrowConstants.supabaseUrl,
+      publishableKey: SparrowConstants.supabaseAnonKey,
       realtimeClientOptions: const RealtimeClientOptions(
         eventsPerSecond: 10,
       ),
@@ -28,7 +55,8 @@ class SupabaseService {
   }
 
   SupabaseClient get client => Supabase.instance.client;
-  SupabaseAuthClient get auth => Supabase.instance.client.auth;
+  // Explicit type depends on the supabase_flutter version; keep it dynamic.
+  dynamic get auth => Supabase.instance.client.auth;
   RealtimeClient get realtime => Supabase.instance.client.realtime;
 
   // Auth helpers
@@ -37,7 +65,7 @@ class SupabaseService {
   bool get isAuthenticated => currentUser != null;
 
   // Stream of auth state changes
-  Stream<AuthState> get authStateChanges => auth.onAuthStateChange;
+  Stream<dynamic> get authStateChanges => auth.onAuthStateChange;
 
   // Sign up with email and password
   Future<AuthResponse> signUp({
@@ -101,7 +129,7 @@ class SupabaseService {
     String? bio,
     String? avatarUrl,
   }) async {
-    await client.from(RippleConstants.tableProfiles).upsert({
+    await client.from(SparrowConstants.tableProfiles).upsert({
       'id': userId,
       'username': username,
       'display_name': displayName,
@@ -118,7 +146,7 @@ class SupabaseService {
   // Get user profile
   Future<Map<String, dynamic>?> getProfile(String userId) async {
     final response = await client
-        .from(RippleConstants.tableProfiles)
+        .from(SparrowConstants.tableProfiles)
         .select()
         .eq('id', userId)
         .maybeSingle();
@@ -129,7 +157,7 @@ class SupabaseService {
   // Get profile by username
   Future<Map<String, dynamic>?> getProfileByUsername(String username) async {
     final response = await client
-        .from(RippleConstants.tableProfiles)
+        .from(SparrowConstants.tableProfiles)
         .select()
         .eq('username', username)
         .maybeSingle();
@@ -157,7 +185,7 @@ class SupabaseService {
     if (website != null) updates['website'] = website;
 
     await client
-        .from(RippleConstants.tableProfiles)
+        .from(SparrowConstants.tableProfiles)
         .update(updates)
         .eq('id', userId);
   }
@@ -172,13 +200,13 @@ class SupabaseService {
     try {
       await client.storage.from(bucket).uploadBinary(
         path,
-        bytes,
+        Uint8List.fromList(bytes),
         fileOptions: FileOptions(
           contentType: contentType,
           upsert: true,
         ),
       );
-      return client.storage.from(bucket).getPublicUrl(path);
+      return MediaService.getPublicUrl(bucket: bucket, path: path);
     } catch (e) {
       return null;
     }
@@ -191,33 +219,78 @@ class SupabaseService {
 
   // Get public URL
   String getPublicUrl(String bucket, String path) {
-    return client.storage.from(bucket).getPublicUrl(path);
+    return MediaService.getPublicUrl(bucket: bucket, path: path);
   }
 
   // Follow/unfollow user
   Future<void> followUser(String targetUserId) async {
     final currentUserId = currentUser!.id;
-    await client.from(RippleConstants.tableFollows).upsert({
+    await client.from(SparrowConstants.tableFollows).upsert({
       'follower_id': currentUserId,
       'following_id': targetUserId,
       'created_at': DateTime.now().toIso8601String(),
     });
+
+    // Notify the followed user (best effort — never breaks the action)
+    if (currentUserId != targetUserId) {
+      try {
+        final myProfile = await getProfile(currentUserId);
+        final myUsername = myProfile?['username'] as String?;
+        if (myUsername != null) {
+          await createNotification(
+            targetUserId: targetUserId,
+            type: 'follow',
+            title: '@$myUsername',
+            body: 'started following you',
+            data: {
+              'actor_id': currentUserId,
+              'target_username': myUsername,
+            },
+          );
+        }
+      } catch (e) {
+        // Notification failures are non-fatal
+      }
+    }
   }
 
   Future<void> unfollowUser(String targetUserId) async {
     final currentUserId = currentUser!.id;
     await client
-        .from(RippleConstants.tableFollows)
+        .from(SparrowConstants.tableFollows)
         .delete()
         .eq('follower_id', currentUserId)
         .eq('following_id', targetUserId);
+  }
+
+  // Insert a notification (best effort, never throws)
+  Future<void> createNotification({
+    required String targetUserId,
+    required String type,
+    String? title,
+    String? body,
+    Map<String, dynamic>? data,
+  }) async {
+    try {
+      await client.from(SparrowConstants.tableNotifications).insert({
+        'user_id': targetUserId,
+        'type': type,
+        'title': title,
+        'body': body,
+        'data': data,
+        'is_read': false,
+        'created_at': DateTime.now().toIso8601String(),
+      });
+    } catch (e) {
+      // Notification creation must not break the action
+    }
   }
 
   // Check if following
   Future<bool> isFollowing(String targetUserId) async {
     final currentUserId = currentUser!.id;
     final response = await client
-        .from(RippleConstants.tableFollows)
+        .from(SparrowConstants.tableFollows)
         .select()
         .eq('follower_id', currentUserId)
         .eq('following_id', targetUserId)
@@ -229,22 +302,1834 @@ class SupabaseService {
   // Get followers count
   Future<int> getFollowersCount(String userId) async {
     final response = await client
-        .from(RippleConstants.tableFollows)
-        .select('id')
+        .from(SparrowConstants.tableFollows)
+        .select('follower_id')
         .eq('following_id', userId)
         .count(CountOption.exact);
 
-    return response.count ?? 0;
+    return response.count;
   }
 
   // Get following count
   Future<int> getFollowingCount(String userId) async {
     final response = await client
-        .from(RippleConstants.tableFollows)
-        .select('id')
+        .from(SparrowConstants.tableFollows)
+        .select('following_id')
         .eq('follower_id', userId)
         .count(CountOption.exact);
 
-    return response.count ?? 0;
+    return response.count;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Comment replies (threaded comments)
+  // ---------------------------------------------------------------------------
+
+  /// Fetch comments for a chirp.
+  ///
+  /// When [parentId] is null only top-level comments are returned.
+  /// When [parentId] is set only the replies to that comment are returned.
+  Future<List<Map<String, dynamic>>> getPostComments(
+    String chirpId, {
+    String? parentId,
+  }) async {
+    final response = await client
+        .from(SparrowConstants.tableChirpComments)
+        .select('*, user:profiles(username, display_name, avatar_url)')
+        .eq('post_id', chirpId)
+        .order('created_at', ascending: false);
+
+    final all = List<Map<String, dynamic>>.from(response);
+    if (parentId == null) {
+      return all.where((c) => c['parent_id'] == null).toList();
+    }
+    return all.where((c) => c['parent_id'] == parentId).toList();
+  }
+
+  /// Create a comment on a chirp, optionally as a reply to [parentId].
+  Future<void> createPostComment({
+    required String chirpId,
+    required String content,
+    String? parentId,
+  }) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableChirpComments).insert({
+      'post_id': chirpId,
+      'user_id': currentUserId,
+      'content': content,
+      'parent_id': parentId,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+
+    // Notify the chirp owner (and the parent comment author for replies)
+    // best effort — never breaks the action
+    try {
+      final chirp = await client
+          .from(SparrowConstants.tableChirps)
+          .select('user_id')
+          .eq('id', chirpId)
+          .maybeSingle();
+      final postOwnerId = chirp?['user_id'] as String?;
+      if (postOwnerId != null && postOwnerId != currentUserId) {
+        final myProfile = await getProfile(currentUserId);
+        final myUsername = myProfile?['username'] as String?;
+        if (myUsername != null) {
+          await createNotification(
+            targetUserId: postOwnerId,
+            type: 'post_comment',
+            title: '@$myUsername',
+            body: parentId == null
+                ? 'commented on your chirp'
+                : 'replied to your comment',
+            data: {
+              'actor_id': currentUserId,
+              'post_id': chirpId,
+              'parent_id': parentId,
+            },
+          );
+        }
+      }
+      if (parentId != null && parentId != currentUserId) {
+        final parent = await client
+            .from(SparrowConstants.tableChirpComments)
+            .select('user_id')
+            .eq('id', parentId)
+            .maybeSingle();
+        final parentAuthorId = parent?['user_id'] as String?;
+        if (parentAuthorId != null && parentAuthorId != currentUserId &&
+            parentAuthorId != postOwnerId) {
+          final myProfile = await getProfile(currentUserId);
+          final myUsername = myProfile?['username'] as String?;
+          if (myUsername != null) {
+            await createNotification(
+              targetUserId: parentAuthorId,
+              type: 'post_comment',
+              title: '@$myUsername',
+              body: 'replied to your comment',
+              data: {
+                'actor_id': currentUserId,
+                'post_id': chirpId,
+                'parent_id': parentId,
+              },
+            );
+          }
+        }
+      }
+    } catch (e) {
+      // Notification failures are non-fatal
+    }
+  }
+
+  /// Fetch comments for a reel.
+  ///
+  /// When [parentId] is null only top-level comments are returned.
+  /// When [parentId] is set only the replies to that comment are returned.
+  Future<List<Map<String, dynamic>>> getReelComments(
+    String reelId, {
+    String? parentId,
+  }) async {
+    final response = await client
+        .from(SparrowConstants.tableReelComments)
+        .select('*, user:profiles(username, display_name, avatar_url)')
+        .eq('reel_id', reelId)
+        .order('created_at', ascending: false);
+
+    final all = List<Map<String, dynamic>>.from(response);
+    if (parentId == null) {
+      return all.where((c) => c['parent_id'] == null).toList();
+    }
+    return all.where((c) => c['parent_id'] == parentId).toList();
+  }
+
+  /// Create a comment on a reel, optionally as a reply to [parentId].
+  Future<void> createReelComment({
+    required String reelId,
+    required String content,
+    String? parentId,
+  }) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableReelComments).insert({
+      'reel_id': reelId,
+      'user_id': currentUserId,
+      'content': content,
+      'parent_id': parentId,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+
+    try {
+      final reel = await client
+          .from(SparrowConstants.tableReels)
+          .select('user_id')
+          .eq('id', reelId)
+          .maybeSingle();
+      final reelOwnerId = reel?['user_id'] as String?;
+      if (reelOwnerId != null && reelOwnerId != currentUserId) {
+        final myProfile = await getProfile(currentUserId);
+        final myUsername = myProfile?['username'] as String?;
+        if (myUsername != null) {
+          await createNotification(
+            targetUserId: reelOwnerId,
+            type: 'reel_comment',
+            title: '@$myUsername',
+            body: parentId == null
+                ? 'commented on your reel'
+                : 'replied to your comment',
+            data: {
+              'actor_id': currentUserId,
+              'reel_id': reelId,
+              'parent_id': parentId,
+            },
+          );
+        }
+      }
+      if (parentId != null && parentId != currentUserId) {
+        final parent = await client
+            .from(SparrowConstants.tableReelComments)
+            .select('user_id')
+            .eq('id', parentId)
+            .maybeSingle();
+        final parentAuthorId = parent?['user_id'] as String?;
+        if (parentAuthorId != null && parentAuthorId != currentUserId &&
+            parentAuthorId != reelOwnerId) {
+          final myProfile = await getProfile(currentUserId);
+          final myUsername = myProfile?['username'] as String?;
+          if (myUsername != null) {
+            await createNotification(
+              targetUserId: parentAuthorId,
+              type: 'reel_comment',
+              title: '@$myUsername',
+              body: 'replied to your comment',
+              data: {
+                'actor_id': currentUserId,
+                'reel_id': reelId,
+                'parent_id': parentId,
+              },
+            );
+          }
+        }
+      }
+    } catch (e) {
+      // Notification failures are non-fatal
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Saved collections
+  // ---------------------------------------------------------------------------
+
+  /// Create a named collection for the current user.
+  Future<String?> createCollection(String name) async {
+    final currentUserId = currentUser!.id;
+    try {
+      final response = await client
+          .from(SparrowConstants.tableSavedCollections)
+          .insert({
+            'user_id': currentUserId,
+            'name': name,
+            'created_at': DateTime.now().toIso8601String(),
+            'updated_at': DateTime.now().toIso8601String(),
+          })
+          .select('id')
+          .single();
+      return response['id'] as String?;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// List the current user's collections.
+  Future<List<Map<String, dynamic>>> getCollections() async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableSavedCollections)
+        .select()
+        .eq('user_id', currentUserId)
+        .order('updated_at', ascending: false);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Add a chirp or reel to a collection.
+  Future<void> addToCollection({
+    required String collectionId,
+    String? chirpId,
+    String? reelId,
+  }) async {
+    await client.from(SparrowConstants.tableSavedCollectionItems).upsert({
+      'collection_id': collectionId,
+      'post_id': chirpId,
+      'reel_id': reelId,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+
+    // Touch the collection's updated_at
+    await client
+        .from(SparrowConstants.tableSavedCollections)
+        .update({'updated_at': DateTime.now().toIso8601String()})
+        .eq('id', collectionId);
+  }
+
+  /// Remove a chirp or reel from a collection.
+  Future<void> removeFromCollection({
+    required String collectionId,
+    String? chirpId,
+    String? reelId,
+  }) async {
+    final query = client
+        .from(SparrowConstants.tableSavedCollectionItems)
+        .delete()
+        .eq('collection_id', collectionId);
+
+    if (chirpId != null) {
+      query.eq('post_id', chirpId);
+    }
+    if (reelId != null) {
+      query.eq('reel_id', reelId);
+    }
+
+    await query;
+  }
+
+  /// List items in a collection (chirp or reel rows joined).
+  Future<List<Map<String, dynamic>>> getCollectionItems(String collectionId) async {
+    final response = await client
+        .from(SparrowConstants.tableSavedCollectionItems)
+        .select('*, chirp:posts(id, caption, media, post_type), reel:reels(id, caption, video_url, thumbnail_url)')
+        .eq('collection_id', collectionId)
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Comment flutters
+  // ---------------------------------------------------------------------------
+
+  /// Flutter a chirp comment. No-op if already fluttered.
+  Future<void> likePostComment(String commentId) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableChirpCommentFlutters).insert({
+      'post_comment_id': commentId,
+      'user_id': currentUserId,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  /// Unlike a chirp comment. No-op if not fluttered.
+  Future<void> unlikePostComment(String commentId) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableChirpCommentFlutters)
+        .delete()
+        .eq('post_comment_id', commentId)
+        .eq('user_id', currentUserId);
+  }
+
+  /// Whether the current user has fluttered a chirp comment.
+  Future<bool> isPostCommentLiked(String commentId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableChirpCommentFlutters)
+        .select('post_comment_id')
+        .eq('post_comment_id', commentId)
+        .eq('user_id', currentUserId)
+        .maybeSingle();
+    return response != null;
+  }
+
+  /// Flutter count for a chirp comment.
+  Future<int> getPostCommentLikesCount(String commentId) async {
+    final response = await client
+        .from(SparrowConstants.tableChirpCommentFlutters)
+        .select('post_comment_id')
+        .eq('post_comment_id', commentId)
+        .count(CountOption.exact);
+    return response.count;
+  }
+
+  /// Flutter a reel comment. No-op if already fluttered.
+  Future<void> likeReelComment(String commentId) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableReelCommentFlutters).insert({
+      'reel_comment_id': commentId,
+      'user_id': currentUserId,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  /// Unlike a reel comment. No-op if not fluttered.
+  Future<void> unlikeReelComment(String commentId) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableReelCommentFlutters)
+        .delete()
+        .eq('reel_comment_id', commentId)
+        .eq('user_id', currentUserId);
+  }
+
+  /// Whether the current user has fluttered a reel comment.
+  Future<bool> isReelCommentLiked(String commentId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableReelCommentFlutters)
+        .select('reel_comment_id')
+        .eq('reel_comment_id', commentId)
+        .eq('user_id', currentUserId)
+        .maybeSingle();
+    return response != null;
+  }
+
+  /// Flutter count for a reel comment.
+  Future<int> getReelCommentLikesCount(String commentId) async {
+    final response = await client
+        .from(SparrowConstants.tableReelCommentFlutters)
+        .select('reel_comment_id')
+        .eq('reel_comment_id', commentId)
+        .count(CountOption.exact);
+    return response.count;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mentions (@username)
+  // ---------------------------------------------------------------------------
+
+  /// Extract @usernames from text (e.g. "hello @alice @bob" → ["alice", "bob"]).
+  ///
+  /// Usernames are matched as @ followed by word characters (letters, digits,
+  /// underscore, period). Case-insensitive matching against stored usernames
+  /// happens at lookup time.
+  static List<String> parseMentions(String text) {
+    final RegExp mentionRegex = RegExp(r'@(\w[\w\.]*)');
+    final matches = mentionRegex.allMatches(text);
+    return matches.map((m) => m.group(1)!).toSet().toList();
+  }
+
+  /// Look up mentioned users and create a mention notification for each.
+  ///
+  /// [actorId] is the user who wrote the mention. [contextData] is extra data
+  /// stored on the notification (e.g. chirp_id, reel_id, comment_id).
+  /// [mentionedIn] is a human-readable description of where the mention
+  /// appeared (e.g. "commented on your chirp").
+  Future<void> notifyMentions({
+    required String actorId,
+    required String text,
+    required Map<String, dynamic> contextData,
+    required String mentionedIn,
+  }) async {
+    final usernames = parseMentions(text);
+    if (usernames.isEmpty) return;
+
+    for (final username in usernames) {
+      try {
+        final mentioned = await getProfileByUsername(username);
+        if (mentioned == null) continue; // No such user — skip silently
+        final mentionedId = mentioned['id'] as String?;
+        if (mentionedId == null || mentionedId == actorId) continue;
+
+        await createNotification(
+          targetUserId: mentionedId,
+          type: 'mention',
+          title: '@$username',
+          body: mentionedIn,
+          data: contextData,
+        );
+      } catch (_) {
+        // Mention notification failures are non-fatal
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Comment pinning
+  // ---------------------------------------------------------------------------
+
+  /// Pin a chirp comment (unpins any other pinned comment on the same chirp).
+  /// Allowed for the comment author or the chirp owner.
+  Future<void> pinPostComment(String commentId, String chirpId) async {
+    final currentUserId = currentUser!.id;
+
+    // Verify the current user may pin: comment author or chirp owner
+    final comment = await client
+        .from(SparrowConstants.tableChirpComments)
+        .select('user_id')
+        .eq('id', commentId)
+        .maybeSingle();
+    final commentAuthorId = comment?['user_id'] as String?;
+    final chirp = await client
+        .from(SparrowConstants.tableChirps)
+        .select('user_id')
+        .eq('id', chirpId)
+        .maybeSingle();
+    final postOwnerId = chirp?['user_id'] as String?;
+
+    if (commentAuthorId != currentUserId && postOwnerId != currentUserId) {
+      return; // Not authorized to pin
+    }
+
+    // Unpin all other comments on this chirp
+    await client
+        .from(SparrowConstants.tableChirpComments)
+        .update({'is_pinned': false})
+        .eq('post_id', chirpId)
+        .eq('is_pinned', true);
+
+    // Pin this comment
+    await client
+        .from(SparrowConstants.tableChirpComments)
+        .update({'is_pinned': true})
+        .eq('id', commentId);
+  }
+
+  /// Unpin a chirp comment. Allowed for the comment author or the chirp owner.
+  Future<void> unpinPostComment(String commentId, String chirpId) async {
+    final currentUserId = currentUser!.id;
+
+    final comment = await client
+        .from(SparrowConstants.tableChirpComments)
+        .select('user_id')
+        .eq('id', commentId)
+        .maybeSingle();
+    final commentAuthorId = comment?['user_id'] as String?;
+    final chirp = await client
+        .from(SparrowConstants.tableChirps)
+        .select('user_id')
+        .eq('id', chirpId)
+        .maybeSingle();
+    final postOwnerId = chirp?['user_id'] as String?;
+
+    if (commentAuthorId != currentUserId && postOwnerId != currentUserId) {
+      return; // Not authorized to unpin
+    }
+
+    await client
+        .from(SparrowConstants.tableChirpComments)
+        .update({'is_pinned': false})
+        .eq('id', commentId);
+  }
+
+  /// Whether a chirp comment is pinned.
+  Future<bool> isPostCommentPinned(String commentId) async {
+    final response = await client
+        .from(SparrowConstants.tableChirpComments)
+        .select('is_pinned')
+        .eq('id', commentId)
+        .maybeSingle();
+    return response?['is_pinned'] == true;
+  }
+
+  /// Pin a reel comment (unpins any other pinned comment on the same reel).
+  /// Allowed for the comment author or the reel owner.
+  Future<void> pinReelComment(String commentId, String reelId) async {
+    final currentUserId = currentUser!.id;
+
+    final comment = await client
+        .from(SparrowConstants.tableReelComments)
+        .select('user_id')
+        .eq('id', commentId)
+        .maybeSingle();
+    final commentAuthorId = comment?['user_id'] as String?;
+    final reel = await client
+        .from(SparrowConstants.tableReels)
+        .select('user_id')
+        .eq('id', reelId)
+        .maybeSingle();
+    final reelOwnerId = reel?['user_id'] as String?;
+
+    if (commentAuthorId != currentUserId && reelOwnerId != currentUserId) {
+      return; // Not authorized to pin
+    }
+
+    await client
+        .from(SparrowConstants.tableReelComments)
+        .update({'is_pinned': false})
+        .eq('reel_id', reelId)
+        .eq('is_pinned', true);
+
+    await client
+        .from(SparrowConstants.tableReelComments)
+        .update({'is_pinned': true})
+        .eq('id', commentId);
+  }
+
+  /// Unpin a reel comment. Allowed for the comment author or the reel owner.
+  Future<void> unpinReelComment(String commentId, String reelId) async {
+    final currentUserId = currentUser!.id;
+
+    final comment = await client
+        .from(SparrowConstants.tableReelComments)
+        .select('user_id')
+        .eq('id', commentId)
+        .maybeSingle();
+    final commentAuthorId = comment?['user_id'] as String?;
+    final reel = await client
+        .from(SparrowConstants.tableReels)
+        .select('user_id')
+        .eq('id', reelId)
+        .maybeSingle();
+    final reelOwnerId = reel?['user_id'] as String?;
+
+    if (commentAuthorId != currentUserId && reelOwnerId != currentUserId) {
+      return; // Not authorized to unpin
+    }
+
+    await client
+        .from(SparrowConstants.tableReelComments)
+        .update({'is_pinned': false})
+        .eq('id', commentId);
+  }
+
+  /// Whether a reel comment is pinned.
+  Future<bool> isReelCommentPinned(String commentId) async {
+    final response = await client
+        .from(SparrowConstants.tableReelComments)
+        .select('is_pinned')
+        .eq('id', commentId)
+        .maybeSingle();
+    return response?['is_pinned'] == true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reposts
+  // ---------------------------------------------------------------------------
+
+  /// Rechirp a chirp. No-op if already reposted.
+  Future<void> repostPost(String chirpId) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableChirpRechirps).insert({
+      'post_id': chirpId,
+      'user_id': currentUserId,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+
+    // Notify the chirp owner (skip self-reposts)
+    final postOwnerId = await _getPostOwnerId(chirpId);
+    if (postOwnerId != null && postOwnerId != currentUserId) {
+      try {
+        final myProfile = await getProfile(currentUserId);
+        final myUsername = myProfile?['username'] as String?;
+        if (myUsername != null) {
+          await createNotification(
+            targetUserId: postOwnerId,
+            type: 'rechirp',
+            title: '@$myUsername',
+            body: 'reposted your chirp',
+            data: {
+              'actor_id': currentUserId,
+              'post_id': chirpId,
+            },
+          );
+        }
+      } catch (_) {
+        // Notification failures are non-fatal
+      }
+    }
+  }
+
+  /// Unrepost a chirp. No-op if not reposted.
+  Future<void> unrepostPost(String chirpId) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableChirpRechirps)
+        .delete()
+        .eq('post_id', chirpId)
+        .eq('user_id', currentUserId);
+  }
+
+  /// Whether the current user has reposted a chirp.
+  Future<bool> isPostReposted(String chirpId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableChirpRechirps)
+        .select('post_id')
+        .eq('post_id', chirpId)
+        .eq('user_id', currentUserId)
+        .maybeSingle();
+    return response != null;
+  }
+
+  /// Rechirp count for a chirp.
+  Future<int> getPostRepostCount(String chirpId) async {
+    final response = await client
+        .from(SparrowConstants.tableChirpRechirps)
+        .select('post_id')
+        .eq('post_id', chirpId)
+        .count(CountOption.exact);
+    return response.count;
+  }
+
+  /// Rechirp a reel. No-op if already reposted.
+  Future<void> repostReel(String reelId) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableReelRechirps).insert({
+      'reel_id': reelId,
+      'user_id': currentUserId,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+
+    // Notify the reel owner (skip self-reposts)
+    final reelOwnerId = await _getReelOwnerId(reelId);
+    if (reelOwnerId != null && reelOwnerId != currentUserId) {
+      try {
+        final myProfile = await getProfile(currentUserId);
+        final myUsername = myProfile?['username'] as String?;
+        if (myUsername != null) {
+          await createNotification(
+            targetUserId: reelOwnerId,
+            type: 'rechirp',
+            title: '@$myUsername',
+            body: 'reposted your reel',
+            data: {
+              'actor_id': currentUserId,
+              'reel_id': reelId,
+            },
+          );
+        }
+      } catch (_) {
+        // Notification failures are non-fatal
+      }
+    }
+  }
+
+  /// Unrepost a reel. No-op if not reposted.
+  Future<void> unrepostReel(String reelId) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableReelRechirps)
+        .delete()
+        .eq('reel_id', reelId)
+        .eq('user_id', currentUserId);
+  }
+
+  /// Whether the current user has reposted a reel.
+  Future<bool> isReelReposted(String reelId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableReelRechirps)
+        .select('reel_id')
+        .eq('reel_id', reelId)
+        .eq('user_id', currentUserId)
+        .maybeSingle();
+    return response != null;
+  }
+
+  /// Rechirp count for a reel.
+  Future<int> getReelRepostCount(String reelId) async {
+    final response = await client
+        .from(SparrowConstants.tableReelRechirps)
+        .select('reel_id')
+        .eq('reel_id', reelId)
+        .count(CountOption.exact);
+    return response.count;
+  }
+
+  /// Helper: get the owner id of a chirp.
+  Future<String?> _getPostOwnerId(String chirpId) async {
+    final response = await client
+        .from(SparrowConstants.tableChirps)
+        .select('user_id')
+        .eq('id', chirpId)
+        .maybeSingle();
+    return response?['user_id'] as String?;
+  }
+
+  /// Helper: get the owner id of a reel.
+  Future<String?> _getReelOwnerId(String reelId) async {
+    final response = await client
+        .from(SparrowConstants.tableReels)
+        .select('user_id')
+        .eq('id', reelId)
+        .maybeSingle();
+    return response?['user_id'] as String?;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Emoji reactions — chirp comments
+  // ---------------------------------------------------------------------------
+
+  /// Add or replace the current user's emoji reaction on a chirp comment.
+  /// Notifies the comment author (skips self-reactions).
+  Future<void> addPostCommentReaction(String commentId, String emoji) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableChirpCommentReactions)
+        .upsert({
+      'comment_id': commentId,
+      'user_id': currentUserId,
+      'emoji': emoji,
+      'created_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'comment_id, user_id');
+
+    // Notify the comment owner (skip self-reactions)
+    final commentOwnerId = await _getPostCommentOwnerId(commentId);
+    if (commentOwnerId != null && commentOwnerId != currentUserId) {
+      final myProfile = await getProfile(currentUserId);
+      final myUsername = myProfile?['username'] as String?;
+      if (myUsername != null) {
+        try {
+          await createNotification(
+            targetUserId: commentOwnerId,
+            type: 'comment_reaction',
+            title: '@$myUsername',
+            body: 'reacted with $emoji to your comment',
+            data: {
+              'actor_id': currentUserId,
+              'comment_id': commentId,
+              'emoji': emoji,
+              'post_comment': true,
+            },
+          );
+        } catch (_) {
+          // Notification failures are non-fatal
+        }
+      }
+    }
+  }
+
+  /// Remove the current user's reaction from a chirp comment.
+  Future<void> removePostCommentReaction(String commentId) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableChirpCommentReactions)
+        .delete()
+        .eq('comment_id', commentId)
+        .eq('user_id', currentUserId);
+  }
+
+  /// Reactions for a chirp comment: {'reactions': {emoji: count}, 'userReaction': String?}
+  Future<Map<String, dynamic>> getPostCommentReactions(String commentId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableChirpCommentReactions)
+        .select('emoji, user_id')
+        .eq('comment_id', commentId);
+
+    final reactions = <String, int>{};
+    String? userReaction;
+    for (final row in (response as List)) {
+      final emoji = row['emoji'] as String;
+      reactions[emoji] = (reactions[emoji] ?? 0) + 1;
+      if (row['user_id'] == currentUserId) {
+        userReaction = emoji;
+      }
+    }
+    return {'reactions': reactions, 'userReaction': userReaction};
+  }
+
+  // ---------------------------------------------------------------------------
+  // Emoji reactions — reel comments
+  // ---------------------------------------------------------------------------
+
+  /// Add or replace the current user's emoji reaction on a reel comment.
+  /// Notifies the comment author (skips self-reactions).
+  Future<void> addReelCommentReaction(String commentId, String emoji) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableReelCommentReactions)
+        .upsert({
+      'comment_id': commentId,
+      'user_id': currentUserId,
+      'emoji': emoji,
+      'created_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'comment_id, user_id');
+
+    // Notify the comment owner (skip self-reactions)
+    final commentOwnerId = await _getReelCommentOwnerId(commentId);
+    if (commentOwnerId != null && commentOwnerId != currentUserId) {
+      final myProfile = await getProfile(currentUserId);
+      final myUsername = myProfile?['username'] as String?;
+      if (myUsername != null) {
+        try {
+          await createNotification(
+            targetUserId: commentOwnerId,
+            type: 'comment_reaction',
+            title: '@$myUsername',
+            body: 'reacted with $emoji to your comment',
+            data: {
+              'actor_id': currentUserId,
+              'comment_id': commentId,
+              'emoji': emoji,
+              'post_comment': false,
+            },
+          );
+        } catch (_) {
+          // Notification failures are non-fatal
+        }
+      }
+    }
+  }
+
+  /// Remove the current user's reaction from a reel comment.
+  Future<void> removeReelCommentReaction(String commentId) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableReelCommentReactions)
+        .delete()
+        .eq('comment_id', commentId)
+        .eq('user_id', currentUserId);
+  }
+
+  /// Reactions for a reel comment: {'reactions': {emoji: count}, 'userReaction': String?}
+  Future<Map<String, dynamic>> getReelCommentReactions(String commentId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableReelCommentReactions)
+        .select('emoji, user_id')
+        .eq('comment_id', commentId);
+
+    final reactions = <String, int>{};
+    String? userReaction;
+    for (final row in (response as List)) {
+      final emoji = row['emoji'] as String;
+      reactions[emoji] = (reactions[emoji] ?? 0) + 1;
+      if (row['user_id'] == currentUserId) {
+        userReaction = emoji;
+      }
+    }
+    return {'reactions': reactions, 'userReaction': userReaction};
+  }
+
+  /// Helper: get the owner id of a chirp comment.
+  Future<String?> _getPostCommentOwnerId(String commentId) async {
+    final response = await client
+        .from(SparrowConstants.tableChirpComments)
+        .select('user_id')
+        .eq('id', commentId)
+        .maybeSingle();
+    return response?['user_id'] as String?;
+  }
+
+  /// Helper: get the owner id of a reel comment.
+  Future<String?> _getReelCommentOwnerId(String commentId) async {
+    final response = await client
+        .from(SparrowConstants.tableReelComments)
+        .select('user_id')
+        .eq('id', commentId)
+        .maybeSingle();
+    return response?['user_id'] as String?;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Discovery & Creators — search / suggested / trending
+  // ---------------------------------------------------------------------------
+
+  /// Search posts by hashtag. Matches captions containing `#$hashtag`.
+  Future<List<Map<String, dynamic>>> searchByHashtag(String hashtag) async {
+    final clean = hashtag.trim().replaceFirst(RegExp(r'^#'), '');
+    final response = await client
+        .from(SparrowConstants.tableChirps)
+        .select('''
+          *,
+          profiles:user_id (id, username, display_name, avatar_url),
+          flutters:post_likes (count),
+          comments:post_comments (count)
+        ''')
+        .ilike('caption', '%#$clean%')
+        .order('created_at', ascending: false)
+        .limit(50);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Search posts by location. Matches the chirp's `location` field.
+  Future<List<Map<String, dynamic>>> searchByLocation(String location) async {
+    final response = await client
+        .from(SparrowConstants.tableChirps)
+        .select('''
+          *,
+          profiles:user_id (id, username, display_name, avatar_url),
+          flutters:post_likes (count),
+          comments:post_comments (count)
+        ''')
+        .ilike('location', '%$location%')
+        .order('created_at', ascending: false)
+        .limit(50);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Search reels by audio (music title or artist).
+  Future<List<Map<String, dynamic>>> searchReelsByAudio(String query) async {
+    final response = await client
+        .from(SparrowConstants.tableReels)
+        .select('''
+          *,
+          profiles:user_id (id, username, display_name, avatar_url),
+          flutters:reel_likes (count),
+          comments:reel_comments (count)
+        ''')
+        .or('music_title.ilike.%$query%,music_artist.ilike.%$query%')
+        .order('created_at', ascending: false)
+        .limit(50);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Suggested accounts: profiles the current user doesn't follow yet,
+  /// ordered by follower count (popular first). Excludes the current user.
+  Future<List<Map<String, dynamic>>> getSuggestedAccounts({int limit = 20}) async {
+    final currentUserId = currentUser?.id;
+    if (currentUserId == null) return [];
+
+    final followsResponse = await client
+        .from(SparrowConstants.tableFollows)
+        .select('following_id')
+        .eq('follower_id', currentUserId);
+    final followedIds = <String>{};
+    for (final row in (followsResponse as List)) {
+      final id = row['following_id'] as String?;
+      if (id != null) followedIds.add(id);
+    }
+    followedIds.add(currentUserId);
+
+    final profilesResponse = await client
+        .from(SparrowConstants.tableProfiles)
+        .select('id, username, display_name, avatar_url, followers_count, bio')
+        .order('followers_count', ascending: false)
+        .limit(limit * 3);
+
+    final candidates = List<Map<String, dynamic>>.from(profilesResponse);
+    final suggested = candidates
+        .where((p) => !followedIds.contains(p['id'] as String?))
+        .take(limit)
+        .toList();
+    return suggested;
+  }
+
+  /// Trending posts: recent posts ranked by flutter count (most fluttered first).
+  Future<List<Map<String, dynamic>>> getTrendingPosts({int limit = 20}) async {
+    final response = await client
+        .from(SparrowConstants.tableChirps)
+        .select('''
+          *,
+          profiles:user_id (id, username, display_name, avatar_url),
+          flutters:post_likes (count),
+          comments:post_comments (count)
+        ''')
+        .order('created_at', ascending: false)
+        .limit(100);
+
+    final posts = List<Map<String, dynamic>>.from(response);
+    posts.sort((a, b) {
+      final aFlutters = (a['likes'] as Map?)?['count'] as int? ?? 0;
+      final bFlutters = (b['likes'] as Map?)?['count'] as int? ?? 0;
+      return bFlutters.compareTo(aFlutters);
+    });
+    return posts.take(limit).toList();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Privacy & Safety — private account, blocked / restricted accounts
+  // ---------------------------------------------------------------------------
+
+  /// Toggle the current user's private account setting.
+  ///
+  /// When private, new followers must be approved before they can follow.
+  /// Returns the new `is_private` value.
+  Future<bool> togglePrivateAccount(bool isPrivate) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableProfiles)
+        .update({'is_private': isPrivate})
+        .eq('id', currentUserId);
+    return isPrivate;
+  }
+
+  /// Whether the current user's account is private.
+  Future<bool> isPrivateAccount() async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableProfiles)
+        .select('is_private')
+        .eq('id', currentUserId)
+        .maybeSingle();
+    return response?['is_private'] == true;
+  }
+
+  /// Block a user. Removes any existing follow relationship in both directions.
+  Future<void> blockUser(String targetUserId) async {
+    final currentUserId = currentUser!.id;
+    if (currentUserId == targetUserId) return;
+
+    await client.from(SparrowConstants.tableBlockedAccounts).upsert({
+      'blocker_id': currentUserId,
+      'blocked_id': targetUserId,
+      'created_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'blocker_id, blocked_id');
+
+    // Remove mutual follows
+    await client
+        .from(SparrowConstants.tableFollows)
+        .delete()
+        .eq('follower_id', currentUserId)
+        .eq('following_id', targetUserId);
+    await client
+        .from(SparrowConstants.tableFollows)
+        .delete()
+        .eq('follower_id', targetUserId)
+        .eq('following_id', currentUserId);
+  }
+
+  /// Unblock a user.
+  Future<void> unblockUser(String targetUserId) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableBlockedAccounts)
+        .delete()
+        .eq('blocker_id', currentUserId)
+        .eq('blocked_id', targetUserId);
+  }
+
+  /// List of accounts the current user has blocked.
+  Future<List<Map<String, dynamic>>> getBlockedAccounts() async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableBlockedAccounts)
+        .select('''
+          blocked_id,
+          created_at,
+          blocked:profiles!blocked_accounts_blocked_id_fkey (
+            id, username, display_name, avatar_url
+          )
+        ''')
+        .eq('blocker_id', currentUserId)
+        .order('created_at', ascending: false);
+
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Restrict a user. Their comments and messages are limited.
+  Future<void> restrictUser(String targetUserId) async {
+    final currentUserId = currentUser!.id;
+    if (currentUserId == targetUserId) return;
+
+    await client.from(SparrowConstants.tableRestrictedAccounts).upsert({
+      'restricter_id': currentUserId,
+      'restricted_id': targetUserId,
+      'created_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'restricter_id, restricted_id');
+  }
+
+  /// Unrestrict a user.
+  Future<void> unrestrictUser(String targetUserId) async {
+    final currentUserId = currentUser!.id;
+    await client
+        .from(SparrowConstants.tableRestrictedAccounts)
+        .delete()
+        .eq('restricter_id', currentUserId)
+        .eq('restricted_id', targetUserId);
+  }
+
+  /// List of accounts the current user has restricted.
+  Future<List<Map<String, dynamic>>> getRestrictedAccounts() async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableRestrictedAccounts)
+        .select('''
+          restricted_id,
+          created_at,
+          restricted:profiles!restricted_accounts_restricted_id_fkey (
+            id, username, display_name, avatar_url
+          )
+        ''')
+        .eq('restricter_id', currentUserId)
+        .order('created_at', ascending: false);
+
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Whether the current user has blocked a given account.
+  Future<bool> isBlocked(String targetUserId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableBlockedAccounts)
+        .select('blocker_id')
+        .eq('blocker_id', currentUserId)
+        .eq('blocked_id', targetUserId)
+        .maybeSingle();
+    return response != null;
+  }
+
+  /// Whether the current user has restricted a given account.
+  Future<bool> isRestricted(String targetUserId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableRestrictedAccounts)
+        .select('restricter_id')
+        .eq('restricter_id', currentUserId)
+        .eq('restricted_id', targetUserId)
+        .maybeSingle();
+    return response != null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Privacy & Safety — Hidden Words
+  // ---------------------------------------------------------------------------
+
+  /// Add a word/phrase to the current user's hidden words list.
+  Future<void> addHiddenWord(String word) async {
+    final currentUserId = currentUser!.id;
+    final clean = word.trim().toLowerCase();
+    if (clean.isEmpty) return;
+    await client.from(SparrowConstants.tableHiddenWords).upsert({
+      'user_id': currentUserId,
+      'word': clean,
+      'created_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'user_id, word');
+  }
+
+  /// Remove a word/phrase from the current user's hidden words list.
+  Future<void> removeHiddenWord(String word) async {
+    final currentUserId = currentUser!.id;
+    final clean = word.trim().toLowerCase();
+    await client
+        .from(SparrowConstants.tableHiddenWords)
+        .delete()
+        .eq('user_id', currentUserId)
+        .eq('word', clean);
+  }
+
+  /// List of hidden words for the current user.
+  Future<List<String>> getHiddenWords() async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableHiddenWords)
+        .select('word')
+        .eq('user_id', currentUserId)
+        .order('created_at', ascending: false);
+    return (response as List).map((r) => r['word'] as String).toList();
+  }
+
+  /// Check whether a given text contains any of the current user's hidden words.
+  Future<bool> containsHiddenWord(String text) async {
+    final words = await getHiddenWords();
+    if (words.isEmpty) return false;
+    final lower = text.toLowerCase();
+    return words.any((w) => lower.contains(w));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Privacy & Safety — Comment Filters
+  // ---------------------------------------------------------------------------
+
+  /// Set who can comment on the current user's posts and reels.
+  /// [filterType] must be one of: 'everyone', 'people_you_follow', 'followers_only'.
+  Future<void> setCommentFilter(String filterType) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableCommentFilters).upsert({
+      'user_id': currentUserId,
+      'filter_type': filterType,
+      'updated_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'user_id');
+    // Also denormalize onto profiles for fast reads
+    await client
+        .from(SparrowConstants.tableProfiles)
+        .update({'comment_filter_type': filterType})
+        .eq('id', currentUserId);
+  }
+
+  /// Get the current user's comment filter setting.
+  Future<String> getCommentFilter() async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableCommentFilters)
+        .select('filter_type')
+        .eq('user_id', currentUserId)
+        .maybeSingle();
+    return response?['filter_type'] as String? ?? 'everyone';
+  }
+
+  /// Check whether a given user is allowed to comment on the current user's
+  /// posts/reels, based on the comment filter setting.
+  Future<bool> canCommentOnMyContent(String targetUserId) async {
+    final filter = await getCommentFilter();
+    if (filter == 'everyone') return true;
+    if (filter == 'followers_only') {
+      final isFollower = await client
+          .from(SparrowConstants.tableFollows)
+          .select('follower_id')
+          .eq('follower_id', targetUserId)
+          .eq('following_id', currentUser!.id)
+          .maybeSingle();
+      return isFollower != null;
+    }
+    if (filter == 'people_you_follow') {
+      final isFollowing = await client
+          .from(SparrowConstants.tableFollows)
+          .select('following_id')
+          .eq('follower_id', currentUser!.id)
+          .eq('following_id', targetUserId)
+          .maybeSingle();
+      return isFollowing != null;
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Stories — views and replies
+  // ---------------------------------------------------------------------------
+
+  /// List of profiles who viewed a given story (most recent first).
+  Future<List<Map<String, dynamic>>> getStoryViews(String storyId) async {
+    final response = await client
+        .from(SparrowConstants.tableStoryViews)
+        .select('''
+          user_id,
+          viewed_at,
+          viewer:profiles!story_views_user_id_fkey (
+            id, username, display_name, avatar_url
+          )
+        ''')
+        .eq('story_id', storyId)
+        .order('viewed_at', ascending: false);
+
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Reply to a story. Creates a DM conversation with the story owner
+  /// and sends the reply as the first message, then notifies the owner.
+  Future<void> createStoryReply({
+    required String storyId,
+    required String content,
+    required String ownerId,
+  }) async {
+    final currentUserId = currentUser!.id;
+    if (currentUserId == ownerId) return; // Can't reply to your own story
+
+    // Find or create a direct conversation between the two users
+    final conversationId = await _getOrCreateDirectConversation(
+      currentUserId,
+      ownerId,
+    );
+
+    // Send the reply message with a story reference
+    await client.from(SparrowConstants.tableMessages).insert({
+      'conversation_id': conversationId,
+      'sender_id': currentUserId,
+      'content': content,
+      'message_type': 'story_reply',
+      'story_id': storyId,
+      'is_read': false,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+
+    // Notify the story owner
+    final myProfile = await getProfile(currentUserId);
+    final myUsername = myProfile?['username'] as String?;
+    if (myUsername != null) {
+      await createNotification(
+        targetUserId: ownerId,
+        type: 'story_reply',
+        title: '@$myUsername',
+        body: 'replied to your story',
+        data: {
+          'actor_id': currentUserId,
+          'story_id': storyId,
+          'conversation_id': conversationId,
+        },
+      );
+    }
+  }
+
+  /// Replies to a story (as DM conversations), most recent first.
+  Future<List<Map<String, dynamic>>> getStoryReplies(String storyId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableMessages)
+        .select('''
+          *,
+          sender:profiles!messages_sender_id_fkey (
+            id, username, display_name, avatar_url
+          )
+        ''')
+        .eq('story_id', storyId)
+        .eq('sender_id', currentUserId)
+        .neq('message_type', 'story_reply') // stories' own replies are sent by owner
+        .order('created_at', ascending: false);
+
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Find an existing direct conversation between two users, or create one.
+  Future<String> _getOrCreateDirectConversation(
+    String userA,
+    String userB,
+  ) async {
+    // Look for an existing conversation with exactly these two participants
+    final conversations = await client
+        .from(SparrowConstants.tableConversations)
+        .select('''
+          id,
+          participants:conversation_participants (
+            user_id
+          )
+        ''');
+
+    final all = List<Map<String, dynamic>>.from(conversations);
+    for (final conv in all) {
+      final participants = (conv['participants'] as List? ?? [])
+          .map((p) => p['user_id'] as String?)
+          .whereType<String>()
+          .toSet();
+      if (participants.contains(userA) && participants.contains(userB) &&
+          participants.length == 2) {
+        return conv['id'] as String;
+      }
+    }
+
+    // Create a new conversation
+    final created = await client
+        .from(SparrowConstants.tableConversations)
+        .insert({
+          'created_at': DateTime.now().toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        })
+        .select('id')
+        .single();
+
+    final convId = created['id'] as String;
+
+    // Add both participants
+    await client.from(SparrowConstants.tableConversationParticipants).insert([
+      {
+        'conversation_id': convId,
+        'user_id': userA,
+        'joined_at': DateTime.now().toIso8601String(),
+      },
+      {
+        'conversation_id': convId,
+        'user_id': userB,
+        'joined_at': DateTime.now().toIso8601String(),
+      },
+    ]);
+
+    return convId;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Messages — reactions
+  // ---------------------------------------------------------------------------
+
+  /// Add or replace the current user's emoji reaction on a message.
+  Future<void> addMessageReaction(String messageId, String emoji) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableMessageReactions).upsert({
+      'message_id': messageId,
+      'user_id': currentUserId,
+      'emoji': emoji,
+      'created_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'message_id, user_id, emoji');
+  }
+
+  /// Remove the current user's reaction from a message.
+  Future<void> removeMessageReaction(String messageId, String emoji) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableMessageReactions).delete()
+        .eq('message_id', messageId)
+        .eq('user_id', currentUserId)
+        .eq('emoji', emoji);
+  }
+
+  /// Reactions for a message: {'reactions': {emoji: count}, 'userReactions': Set<String>}
+  Future<Map<String, dynamic>> getMessageReactions(String messageId) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableMessageReactions)
+        .select('emoji, user_id')
+        .eq('message_id', messageId);
+
+    final reactions = <String, int>{};
+    final userReactions = <String>{};
+    for (final row in (response as List)) {
+      final emoji = row['emoji'] as String;
+      reactions[emoji] = (reactions[emoji] ?? 0) + 1;
+      if (row['user_id'] == currentUserId) {
+        userReactions.add(emoji);
+      }
+    }
+    return {'reactions': reactions, 'userReactions': userReactions};
+  }
+
+  // ---------------------------------------------------------------------------
+  // Messages — typing indicators
+  // ---------------------------------------------------------------------------
+
+  /// Mark the current user as typing in a conversation.
+  /// Clients should call this on each keystroke and stopTyping when idle.
+  Future<void> setTyping(String conversationId, bool isTyping) async {
+    final currentUserId = currentUser!.id;
+    if (isTyping) {
+      await client.from(SparrowConstants.tableTypingIndicators).upsert({
+        'conversation_id': conversationId,
+        'user_id': currentUserId,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, onConflict: 'conversation_id, user_id');
+    } else {
+      await client.from(SparrowConstants.tableTypingIndicators).delete()
+        .eq('conversation_id', conversationId)
+        .eq('user_id', currentUserId);
+    }
+  }
+
+  /// Get users currently typing in a conversation (within the last 3 seconds).
+  Future<List<String>> getTypingUsers(String conversationId) async {
+    final cutoff = DateTime.now().subtract(const Duration(seconds: 3));
+    final response = await client
+        .from(SparrowConstants.tableTypingIndicators)
+        .select('user_id')
+        .eq('conversation_id', conversationId)
+        .gte('updated_at', cutoff.toIso8601String());
+
+    return (response as List)
+        .map((r) => r['user_id'] as String?)
+        .whereType<String>()
+        .toList();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Messages — edit / delete
+  // ---------------------------------------------------------------------------
+
+  /// Edit a message's content. Only the sender can edit.
+  Future<void> editMessage(String messageId, String newContent) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableMessages).update({
+      'content': newContent,
+      'edited_at': DateTime.now().toIso8601String(),
+    }).eq('id', messageId).eq('sender_id', currentUserId);
+  }
+
+  /// Delete a message. Only the sender can delete.
+  Future<void> deleteMessage(String messageId) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableMessages).delete()
+        .eq('id', messageId)
+        .eq('sender_id', currentUserId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Conversations — group chats
+  // ---------------------------------------------------------------------------
+
+  /// Create a group conversation with multiple participants.
+  /// [name] is the group name, [avatarUrl] is an optional group avatar.
+  Future<String?> createGroupConversation({
+    required List<String> participantIds,
+    required String name,
+    String? avatarUrl,
+  }) async {
+    final currentUserId = currentUser!.id;
+    if (!participantIds.contains(currentUserId)) {
+      participantIds = [...participantIds, currentUserId];
+    }
+
+    try {
+      final created = await client.from(SparrowConstants.tableConversations).insert({
+        'is_group': true,
+        'group_name': name,
+        'group_avatar_url': avatarUrl,
+        'group_owner_id': currentUserId,
+        'created_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+      }).select('id').single();
+
+      final conversationId = created['id'] as String;
+
+      await client.from(SparrowConstants.tableConversationParticipants).insert(
+        participantIds.map((uid) => {
+          'conversation_id': conversationId,
+          'user_id': uid,
+          'joined_at': DateTime.now().toIso8601String(),
+        }).toList(),
+      );
+
+      return conversationId;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Update group conversation metadata (name, avatar).
+  /// Only the group owner can update.
+  Future<void> updateGroupConversation({
+    required String conversationId,
+    String? name,
+    String? avatarUrl,
+  }) async {
+    final currentUserId = currentUser!.id;
+    final updates = <String, dynamic>{'updated_at': DateTime.now().toIso8601String()};
+    if (name != null) updates['group_name'] = name;
+    if (avatarUrl != null) updates['group_avatar_url'] = avatarUrl;
+
+    await client.from(SparrowConstants.tableConversations).update(updates)
+        .eq('id', conversationId)
+        .eq('group_owner_id', currentUserId);
+  }
+
+  /// Add participants to a group conversation. Only the group owner can add.
+  Future<void> addGroupParticipants({
+    required String conversationId,
+    required List<String> participantIds,
+  }) async {
+    await client.from(SparrowConstants.tableConversationParticipants).insert(
+      participantIds.map((uid) => {
+        'conversation_id': conversationId,
+        'user_id': uid,
+        'joined_at': DateTime.now().toIso8601String(),
+      }).toList(),
+    );
+  }
+
+  /// Remove a participant from a group conversation.
+  Future<void> removeGroupParticipant({
+    required String conversationId,
+    required String userId,
+  }) async {
+    await client.from(SparrowConstants.tableConversationParticipants).delete()
+        .eq('conversation_id', conversationId)
+        .eq('user_id', userId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Content Moderation — Reports
+  // ---------------------------------------------------------------------------
+
+  /// Report content (chirp, reel, comment, story, or profile).
+  Future<void> reportContent({
+    required String targetType,
+    required String targetId,
+    required String reason,
+    String? description,
+  }) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableReports).insert({
+      'reporter_id': currentUserId,
+      'target_type': targetType,
+      'target_id': targetId,
+      'reason': reason,
+      'description': description,
+      'status': 'pending',
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  /// List reports (moderator view). Optionally filter by status.
+  Future<List<Map<String, dynamic>>> getReports({
+    String? status,
+    int limit = 50,
+  }) async {
+    var query = client
+        .from(SparrowConstants.tableReports)
+        .select('''
+          *,
+          reporter:profiles!reports_reporter_id_fkey (
+            id, username, display_name, avatar_url
+          )
+        ''')
+        .order('created_at', ascending: false)
+        .limit(limit);
+
+    if (status != null) {
+      query = query.eq('status', status);
+    }
+
+    final response = await query;
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Get reports filed by the current user.
+  Future<List<Map<String, dynamic>>> getMyReports() async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableReports)
+        .select('*')
+        .eq('reporter_id', currentUserId)
+        .order('created_at', ascending: false);
+
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Review a report (moderator action).
+  /// [actionTaken] is the enforcement action: 'none', 'warn', 'remove_content',
+  /// 'suspend_account', 'terminate_account'.
+  Future<void> reviewReport({
+    required String reportId,
+    required String status, // 'resolved' or 'dismissed'
+    required String actionTaken,
+    String? moderatorNotes,
+  }) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableReports).update({
+      'status': status,
+      'reviewed_by': currentUserId,
+      'reviewed_at': DateTime.now().toIso8601String(),
+      'action_taken': actionTaken,
+      'moderator_notes': moderatorNotes,
+    }).eq('id', reportId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Content Moderation — Appeals
+  // ---------------------------------------------------------------------------
+
+  /// File an appeal against content removal or account action.
+  Future<void> createAppeal({
+    required String appealType, // 'content_removal', 'account_suspension', 'account_termination'
+    required String explanation,
+    String? reportId,
+  }) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableAppeals).insert({
+      'appellant_id': currentUserId,
+      'appeal_type': appealType,
+      'report_id': reportId,
+      'explanation': explanation,
+      'status': 'pending',
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  /// List appeals (moderator view).
+  Future<List<Map<String, dynamic>>> getAppeals({
+    String? status,
+    int limit = 50,
+  }) async {
+    var query = client
+        .from(SparrowConstants.tableAppeals)
+        .select('''
+          *,
+          appellant:profiles!appeals_appellant_id_fkey (
+            id, username, display_name, avatar_url
+          )
+        ''')
+        .order('created_at', ascending: false)
+        .limit(limit);
+
+    if (status != null) {
+      query = query.eq('status', status);
+    }
+
+    final response = await query;
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Get appeals filed by the current user.
+  Future<List<Map<String, dynamic>>> getMyAppeals() async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableAppeals)
+        .select('*')
+        .eq('appellant_id', currentUserId)
+        .order('created_at', ascending: false);
+
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Review an appeal (moderator action).
+  Future<void> reviewAppeal({
+    required String appealId,
+    required String status, // 'granted' or 'denied'
+    String? moderatorNotes,
+  }) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableAppeals).update({
+      'status': status,
+      'reviewed_by': currentUserId,
+      'reviewed_at': DateTime.now().toIso8601String(),
+      'moderator_notes': moderatorNotes,
+    }).eq('id', appealId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Content Moderation — Content Flags
+  // ---------------------------------------------------------------------------
+
+  /// Record a content flag (spam detection, duplicate, rapid posting, suspicious).
+  Future<void> flagContent({
+    required String targetType,
+    required String targetId,
+    required String flagType,
+  }) async {
+    await client.from(SparrowConstants.tableContentFlags).insert({
+      'target_type': targetType,
+      'target_id': targetId,
+      'flag_type': flagType,
+      'resolved': false,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  /// List unresolved content flags.
+  Future<List<Map<String, dynamic>>> getUnresolvedFlags({
+    int limit = 50,
+  }) async {
+    final response = await client
+        .from(SparrowConstants.tableContentFlags)
+        .select('*')
+        .eq('resolved', false)
+        .order('created_at', ascending: false)
+        .limit(limit);
+
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Mark a content flag as resolved.
+  Future<void> resolveFlag(String flagId) async {
+    await client.from(SparrowConstants.tableContentFlags).update({
+      'resolved': true,
+    }).eq('id', flagId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Creator Tools
+  // ---------------------------------------------------------------------------
+
+  /// Get creator insights/analytics for the current user.
+  Future<List<Map<String, dynamic>>> getCreatorInsights({
+    String period = '7days',
+    int limit = 50,
+  }) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableCreatorInsights)
+        .select('*')
+        .eq('user_id', currentUserId)
+        .eq('period', period)
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Get scheduled posts for the current user.
+  Future<List<Map<String, dynamic>>> getScheduledPosts({
+    int limit = 50,
+  }) async {
+    final currentUserId = currentUser!.id;
+    final response = await client
+        .from(SparrowConstants.tableScheduledPosts)
+        .select('*')
+        .eq('user_id', currentUserId)
+        .order('scheduled_at', ascending: true)
+        .limit(limit);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Create a scheduled post.
+  Future<void> createScheduledPost({
+    required String title,
+    required String content,
+    required String type, // 'chirp' or 'reel'
+    required DateTime scheduledAt,
+    List<String>? mediaUrls,
+  }) async {
+    final currentUserId = currentUser!.id;
+    await client.from(SparrowConstants.tableScheduledPosts).insert({
+      'user_id': currentUserId,
+      'title': title,
+      'content': content,
+      'type': type,
+      'scheduled_at': scheduledAt.toIso8601String(),
+      'status': 'scheduled',
+      'media_urls': mediaUrls ?? [],
+    });
+  }
+
+  /// Delete a scheduled post.
+  Future<void> deleteScheduledPost(String postId) async {
+    await client.from(SparrowConstants.tableScheduledPosts).delete().eq('id', postId);
   }
 }

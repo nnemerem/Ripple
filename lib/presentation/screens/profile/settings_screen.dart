@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../services/supabase_service.dart';
-import '../../core/utils/guest_mode.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
+import 'package:sparrow/core/utils/guest_mode.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -16,11 +16,14 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   Map<String, dynamic>? _profile;
   bool _isLoading = true;
+  bool _isPrivate = false;
+  bool _isLoadingPrivate = false;
 
   @override
   void initState() {
     super.initState();
     _loadProfile();
+    _loadPrivateStatus();
   }
 
   Future<void> _loadProfile() async {
@@ -42,146 +45,177 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _loadPrivateStatus() async {
+    try {
+      final isPrivate = await SupabaseService().isPrivateAccount();
+      if (mounted) {
+        setState(() {
+          _isPrivate = isPrivate;
+          _isLoadingPrivate = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingPrivate = false);
+    }
+  }
+
+  Future<void> _togglePrivateAccount() async {
+    setState(() => _isLoadingPrivate = true);
+    try {
+      final newValue = await SupabaseService().togglePrivateAccount(_isPrivate);
+      if (mounted) {
+        setState(() {
+          _isPrivate = newValue;
+          _isLoadingPrivate = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingPrivate = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Failed to update privacy setting'),
+            backgroundColor: SparrowColors.error,
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: RippleColors.background,
+      backgroundColor: SparrowColors.background,
       appBar: AppBar(
         title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w600)),
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: RippleColors.primary))
+          ? Center(child: CircularProgressIndicator(color: SparrowColors.primary))
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                // Account section
+                // Account & profile
                 _buildSectionHeader('Account'),
                 _SettingsTile(
                   iconAsset: 'assets/icons/person_outline.svg',
                   title: 'Edit Profile',
-                  subtitle: 'Change name, username, bio, photo',
-                  onTap: () => context.go(RippleConstants.routeEditProfile),
+                  subtitle: _profile?['display_name'] != null
+                      ? '@${_profile?['username']}'
+                      : 'Change name, username, bio, photo',
+                  onTap: () => context.go(SparrowConstants.routeEditProfile),
                 ),
-                _SettingsTile(
+                _SettingsSwitchTile(
                   iconAsset: 'assets/icons/lock.svg',
-                  title: 'Password & Security',
-                  subtitle: 'Change password, two-factor authentication',
-                  onTap: () {
-                    // TODO: Navigate to security settings
-                  },
-                ),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/email.svg',
-                  title: 'Email',
-                  subtitle: _profile?['email'] ?? 'Not set',
-                  onTap: () {
-                    // TODO: Change email
-                  },
-                ),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/phone.svg',
-                  title: 'Phone Number',
-                  subtitle: _profile?['phone_number'] ?? 'Not set',
-                  onTap: () {
-                    // TODO: Change phone
-                  },
-                ),
-
-                const SizedBox(height: 24),
-                // Preferences section
-                _buildSectionHeader('Preferences'),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/notification.svg',
-                  title: 'Notifications',
-                  subtitle: 'Manage push and email notifications',
-                  onTap: () {
-                    // TODO: Notification settings
-                  },
-                ),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/dark_mode.svg',
-                  title: 'Theme',
-                  subtitle: 'Dark (system default)',
-                  onTap: () {
-                    // TODO: Theme settings
-                  },
-                ),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/language.svg',
-                  title: 'Language',
-                  subtitle: 'English (Default)',
-                  onTap: () {
-                    // TODO: Language settings
-                  },
-                ),
-
-                const SizedBox(height: 24),
-                // Privacy section
-                _buildSectionHeader('Privacy & Safety'),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/visibility.svg',
-                  title: 'Account Privacy',
-                  subtitle: 'Public / Private account',
-                  onTap: () {
-                    // TODO: Privacy settings
-                  },
-                ),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/block.svg',
-                  title: 'Blocked Accounts',
-                  subtitle: 'Manage blocked accounts',
-                  onTap: () {
-                    // TODO: Blocked accounts
-                  },
-                ),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/mute.svg',
-                  title: 'Muted Accounts',
-                  subtitle: 'Manage muted accounts',
-                  onTap: () {
-                    // TODO: Muted accounts
-                  },
-                ),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/history.svg',
-                  title: 'Activity Log',
-                  subtitle: 'View your activity',
-                  onTap: () {
-                    // TODO: Activity log
-                  },
-                ),
-
-                const SizedBox(height: 24),
-                // More section
-                _buildSectionHeader('More'),
-                _SettingsTile(
-                  iconAsset: 'assets/icons/help.svg',
-                  title: 'Help Center',
-                  subtitle: 'Get help and support',
-                  onTap: () {
-                    // TODO: Help center
-                  },
+                  title: 'Private Account',
+                  subtitle: 'Only approved followers can see your chirps and reels',
+                  value: _isPrivate,
+                  loading: _isLoadingPrivate,
+                  onChanged: (_) => _togglePrivateAccount(),
                 ),
                 _SettingsTile(
                   iconAsset: 'assets/icons/article.svg',
-                  title: 'Terms of Service',
-                  subtitle: 'Read our terms',
-                  onTap: () {
-                    // TODO: Terms
-                  },
+                  title: 'Download Your Data',
+                  subtitle: 'Request a copy of your chirps, reels, and messages',
+                  onTap: () => _showComingSoon('Download Your Data'),
+                ),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/delete.svg',
+                  title: 'Deactivate Account',
+                  subtitle: 'Temporarily disable your account',
+                  onTap: () => context.go(SparrowConstants.routeDeactivateAccount),
+                  destructive: true,
+                ),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/delete.svg',
+                  title: 'Delete Account',
+                  subtitle: 'Permanently delete your account and data',
+                  onTap: () => context.go(SparrowConstants.routeDeleteAccount),
+                  destructive: true,
+                ),
+
+                const SizedBox(height: 24),
+                // Privacy & Safety
+                _buildSectionHeader('Privacy & Safety'),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/block.svg',
+                  title: 'Blocked Accounts',
+                  subtitle: 'Accounts you have blocked',
+                  onTap: () => context.go(SparrowConstants.routeBlockedAccounts),
+                ),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/person_remove.svg',
+                  title: 'Restricted Accounts',
+                  subtitle: 'Accounts you have restricted',
+                  onTap: () => context.go(SparrowConstants.routeRestrictedAccounts),
                 ),
                 _SettingsTile(
                   iconAsset: 'assets/icons/privacy.svg',
-                  title: 'Privacy Policy',
-                  subtitle: 'Read our privacy policy',
-                  onTap: () {
-                    // TODO: Privacy policy
-                  },
+                  title: 'Hidden Words',
+                  subtitle: 'Filter comments and messages containing certain words',
+                  onTap: () => context.go(SparrowConstants.routeHiddenWords),
                 ),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/mute.svg',
+                  title: 'Comment Filters',
+                  subtitle: 'Control who can comment on your chirps and reels',
+                  onTap: () => context.go(SparrowConstants.routeCommentFilters),
+                ),
+
+                const SizedBox(height: 24),
+                // Moderation (staff)
+                _buildSectionHeader('Moderation'),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/flag.svg',
+                  title: 'Moderation Queue',
+                  subtitle: 'Review pending reports and content flags',
+                  onTap: () => context.go(SparrowConstants.routeModerationQueue),
+                ),
+
+                const SizedBox(height: 24),
+                // Creator Tools
+                _buildSectionHeader('Creator Tools'),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/info.svg',
+                  title: 'Creator Dashboard',
+                  subtitle: 'Reach, impressions, engagement, and follower growth',
+                  onTap: () => context.go(SparrowConstants.routeCreatorDashboard),
+                ),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/history.svg',
+                  title: 'Scheduled Posts',
+                  subtitle: 'Manage content scheduled for future publishing',
+                  onTap: () => context.go(SparrowConstants.routeCreatorScheduled),
+                ),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/person_add.svg',
+                  title: 'Account Switching',
+                  subtitle: 'Manage and switch between linked profiles',
+                  onTap: () => context.go(SparrowConstants.routeAccountSwitching),
+                ),
+
+                const SizedBox(height: 24),
+                // Preferences
+                _buildSectionHeader('Preferences'),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/color_palette.svg',
+                  title: 'Preferences',
+                  subtitle: 'Theme, data usage, content, language, accessibility, and push',
+                  onTap: () => context.go(SparrowConstants.routeAppPreferences),
+                ),
+                _SettingsTile(
+                  iconAsset: 'assets/icons/notification.svg',
+                  title: 'Notification Preferences',
+                  subtitle: 'Choose which notifications you receive',
+                  onTap: () => context.go(SparrowConstants.routeNotificationPreferences),
+                ),
+
+                const SizedBox(height: 24),
+                // App
+                _buildSectionHeader('App'),
                 _SettingsTile(
                   iconAsset: 'assets/icons/info.svg',
                   title: 'About',
-                  subtitle: 'Version ${RippleConstants.appVersion}',
+                  subtitle: 'Version ${SparrowConstants.appVersion}',
                   onTap: () => _showAboutDialog(),
                 ),
 
@@ -190,21 +224,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (GuestMode.isGuestMode)
                   SizedBox(
                     width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        GuestMode.exitGuestMode(context);
-                      },
-                      icon: SvgPicture.asset('assets/icons/person_add.svg', width: 20, height: 20),
-                      label: const Text(
-                        'Switch to Real Account',
-                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: RippleColors.primary,
-                        side: BorderSide(color: RippleColors.primary, width: 1),
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(RippleConstants.borderRadiusLarge),
+                    child: Semantics(
+                      label: 'Switch to Real Account',
+                      hint: 'Double tap to exit guest mode and sign in.',
+                      button: true,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          GuestMode.exitGuestMode(context);
+                        },
+                        icon: SvgPicture.asset('assets/icons/person_add.svg', width: 20, height: 20),
+                        label: const Text(
+                          'Switch to Real Account',
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: SparrowColors.primary,
+                          side: BorderSide(color: SparrowColors.primary, width: 1),
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
+                          ),
                         ),
                       ),
                     ),
@@ -213,19 +252,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (!GuestMode.isGuestMode)
                   SizedBox(
                     width: double.infinity,
-                    child: OutlinedButton(
-                      onPressed: _showLogoutConfirmation,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: RippleColors.error,
-                        side: BorderSide(color: RippleColors.error, width: 1),
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(RippleConstants.borderRadiusLarge),
+                    child: Semantics(
+                      label: 'Log Out',
+                      hint: 'Double tap to sign out of your account.',
+                      button: true,
+                      child: OutlinedButton(
+                        onPressed: _showLogoutConfirmation,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: SparrowColors.error,
+                          side: BorderSide(color: SparrowColors.error, width: 1),
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
+                          ),
                         ),
-                      ),
-                      child: const Text(
-                        'Log Out',
-                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                        child: const Text(
+                          'Log Out',
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                        ),
                       ),
                     ),
                   ),
@@ -236,12 +280,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildSectionHeader(String title) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 8, top: 12),
       child: Text(
         title,
         style: Theme.of(context).textTheme.labelLarge?.copyWith(
-          color: RippleColors.textSecondary,
+          color: SparrowColors.textSecondary,
         ),
+      ),
+    );
+  }
+
+  void _showComingSoon(String feature) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$feature is coming soon.'),
+        backgroundColor: SparrowColors.surfaceElevated,
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }
@@ -250,18 +304,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: RippleColors.surface,
+        backgroundColor: SparrowColors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(RippleConstants.borderRadiusXLarge),
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusXLarge),
         ),
         title: ShaderMask(
           shaderCallback: (bounds) => LinearGradient(
-            colors: RippleColors.brandGradient,
+            colors: SparrowColors.brandGradient,
           ).createShader(bounds),
           child: Text(
-            RippleConstants.appName,
+            SparrowConstants.appName,
             style: const TextStyle(
-              fontFamily: 'Billabong',
               fontSize: 36,
               fontWeight: FontWeight.w400,
               color: Colors.white,
@@ -272,9 +325,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Version ${RippleConstants.appVersion}',
+              'Version ${SparrowConstants.appVersion}',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: RippleColors.textSecondary,
+                color: SparrowColors.textSecondary,
               ),
             ),
             const SizedBox(height: 16),
@@ -286,22 +339,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: RippleColors.surfaceVariant,
-                borderRadius: BorderRadius.circular(RippleConstants.borderRadiusLarge),
+                color: SparrowColors.surfaceVariant,
+                borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
               ),
               child: Column(
                 children: [
                   Text(
                     'Built with Flutter & Supabase',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: RippleColors.textSecondary,
+                      color: SparrowColors.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '© 2024 Ripple. All rights reserved.',
+                    '© 2024 Sparrow. All rights reserved.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: RippleColors.textTertiary,
+                      color: SparrowColors.textTertiary,
                     ),
                   ),
                 ],
@@ -310,6 +363,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              context.go(SparrowConstants.routeLegalPolicies);
+            },
+            child: const Text('Legal'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Close'),
@@ -323,9 +383,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: RippleColors.surface,
+        backgroundColor: SparrowColors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(RippleConstants.borderRadiusXLarge),
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusXLarge),
         ),
         title: const Text('Log Out?'),
         content: const Text('Are you sure you want to log out of your account?'),
@@ -339,11 +399,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Navigator.pop(context);
               await SupabaseService().signOut();
               if (mounted) {
-                context.go(RippleConstants.routeLogin);
+                context.go(SparrowConstants.routeLogin);
               }
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: RippleColors.error,
+              backgroundColor: SparrowColors.error,
             ),
             child: const Text('Log Out'),
           ),
@@ -353,69 +413,173 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
+/// Settings row with an icon, title, subtitle, and chevron.
 class _SettingsTile extends StatelessWidget {
   final String iconAsset;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final bool destructive;
 
   const _SettingsTile({
     required this.iconAsset,
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.destructive = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(RippleConstants.borderRadiusMedium),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: RippleColors.divider, width: 0.5),
+      child: Semantics(
+        container: true,
+        label: '$title. $subtitle',
+        hint: destructive ? 'Double tap to $title. This action cannot be undone.' : 'Double tap to $title.',
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: SparrowColors.divider, width: 0.5),
+              ),
+            ),
+            child: Row(
+              children: [
+                SvgPicture.asset(
+                  iconAsset,
+                  width: 24,
+                  height: 24,
+                  colorFilter: ColorFilter.mode(
+                    destructive ? SparrowColors.error : SparrowColors.textSecondary,
+                    BlendMode.srcIn,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: destructive ? SparrowColors.error : null,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: SparrowColors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SvgPicture.asset(
+                  'assets/icons/chevron_right.svg',
+                  width: 20,
+                  height: 20,
+                  colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
+                ),
+              ],
             ),
           ),
-          child: Row(
-            children: [
-              SvgPicture.asset(
-                iconAsset,
-                width: 24,
-                height: 24,
-                colorFilter: ColorFilter.mode(RippleColors.textSecondary, BlendMode.srcIn),
+        ),
+      ),
+    );
+  }
+}
+
+/// Settings row with a switch (e.g. Private Account toggle).
+class _SettingsSwitchTile extends StatelessWidget {
+  final String iconAsset;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final bool loading;
+  final ValueChanged<bool> onChanged;
+
+  const _SettingsSwitchTile({
+    required this.iconAsset,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.loading,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Semantics(
+        container: true,
+        label: '$title. $subtitle. Switch is currently ${value ? 'on' : 'off'}.',
+        hint: loading ? 'Switch is updating.' : 'Double tap to toggle $title.',
+        button: true,
+        child: InkWell(
+          onTap: loading ? null : () => onChanged(!value),
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: SparrowColors.divider, width: 0.5),
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: RippleColors.textTertiary,
-                      ),
-                    ),
-                  ],
+            ),
+            child: Row(
+              children: [
+                SvgPicture.asset(
+                  iconAsset,
+                  width: 24,
+                  height: 24,
+                  colorFilter: ColorFilter.mode(SparrowColors.textSecondary, BlendMode.srcIn),
                 ),
-              ),
-              SvgPicture.asset(
-                'assets/icons/chevron_right.svg',
-                width: 20,
-                height: 20,
-                colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
-              ),
-            ],
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: SparrowColors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (loading)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation(SparrowColors.textSecondary),
+                    ),
+                  )
+                else
+                  Switch(
+                    value: value,
+                    onChanged: loading ? null : onChanged,
+                    activeColor: SparrowColors.primary,
+                    activeTrackColor: SparrowColors.primary.withValues(alpha: 0.3),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
