@@ -92,6 +92,10 @@ jobs:
       - name: Regenerate launcher icons
         run: dart run flutter_launcher_icons
 
+      - name: Analyze Dart code
+        run: |
+          flutter analyze lib/presentation/screens/moderation/appeals_screen.dart lib/presentation/screens/moderation/moderation_queue_screen.dart lib/services/supabase_service.dart 2>&1 | tee analyze.log || true
+
       - name: Build APK (release)
         run: |
           set -o pipefail
