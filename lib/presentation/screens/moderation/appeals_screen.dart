@@ -179,14 +179,6 @@ class _AppealsScreenState extends State<AppealsScreen> {
                         },
                       ),
                     ),
-      floatingActionButton: isGuest
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: _showFileAppealDialog,
-              icon: const Icon(Icons.flag),
-              label: const Text('File Appeal'),
-              backgroundColor: SparrowColors.primary,
-            ),
       ),
   }
 
