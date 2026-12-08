@@ -257,7 +257,7 @@ class LegalPolicyDetailScreen extends StatelessWidget {
           'You must not post, share, or link to content that includes: graphic violence or gore; '
           'animal cruelty; sexually explicit content; non-consensual intimate imagery; content that '
           'promotes self-harm or eating disorders; illegal activities or regulated goods; '
-          'misinformation that could cause real-world harm; or content that infringes someone else\\'s '
+          'misinformation that could cause real-world harm; or content that infringes the intellectual property rights of others '
           'intellectual property rights.\n\n'
           'Authenticity||'
           'Do not impersonate other people, brands, or public figures. Do not create fake accounts, '

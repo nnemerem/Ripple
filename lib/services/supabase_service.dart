@@ -1914,12 +1914,7 @@ class SupabaseService {
   }) async {
     var query = client
         .from(SparrowConstants.tableReports)
-        .select('''
-          *,
-          reporter:profiles!reports_reporter_id_fkey (
-            id, username, display_name, avatar_url
-          )
-        ''')
+        .select('*')
         .order('created_at', ascending: false)
         .limit(limit);
 
@@ -1990,12 +1985,9 @@ class SupabaseService {
   }) async {
     var query = client
         .from(SparrowConstants.tableAppeals)
-        .select('''
-          *,
-          appellant:profiles!appeals_appellant_id_fkey (
-            id, username, display_name, avatar_url
-          )
-        ''')
+        .select('*')
+        .order('created_at', ascending: false)
+        .limit(limit);
         .order('created_at', ascending: false)
         .limit(limit);
 
