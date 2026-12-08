@@ -179,7 +179,7 @@ class _AppealsScreenState extends State<AppealsScreen> {
                         },
                       ),
                     ),
-      ),
+      );
   }
 
   Widget _buildGuestState() {

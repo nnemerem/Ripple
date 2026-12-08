@@ -282,7 +282,7 @@ class _ModerationQueueScreenState extends State<ModerationQueueScreen> {
                     ],
                   ),
                 ),
-      ),
+      );
   }
 
   Widget _buildGuestState() {
