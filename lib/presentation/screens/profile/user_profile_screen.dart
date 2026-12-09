@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../services/supabase_service.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
+import 'package:sparrow/services/conversation_service.dart';
+import 'package:sparrow/core/utils/auth_guard.dart';
+import 'package:sparrow/presentation/components/followers_list_sheet.dart';
 
 class UserProfileScreen extends StatefulWidget {
   final String username;
@@ -19,7 +22,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   Map<String, dynamic>? _profile;
-  List<Map<String, dynamic>> _posts = [];
+  List<Map<String, dynamic>> _chirps = [];
   List<Map<String, dynamic>> _reels = [];
   bool _isLoading = true;
   int _postsCount = 0;
@@ -31,9 +34,8 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 2, vsync: this);
     _loadProfile();
-    _loadPosts();
   }
 
   @override
@@ -72,6 +74,8 @@ class _UserProfileScreenState extends State<UserProfileScreen>
           _isFollowing = isFollowing;
           _isLoading = false;
         });
+        _loadPosts();
+        _loadReels();
       }
     } catch (e) {
       if (mounted) {
@@ -85,19 +89,62 @@ class _UserProfileScreenState extends State<UserProfileScreen>
 
     try {
       final response = await SupabaseService().client
-          .from(RippleConstants.tablePosts)
+          .from(SparrowConstants.tableChirps)
           .select()
           .eq('user_id', _profile!['id'])
           .order('created_at', ascending: false);
 
       if (mounted) {
         setState(() {
-          _posts = List<Map<String, dynamic>>.from(response);
+          _chirps = List<Map<String, dynamic>>.from(response);
         });
       }
     } catch (e) {
       // Ignore
     }
+  }
+
+  Future<void> _loadReels() async {
+    if (_profile == null) return;
+
+    try {
+      final response = await SupabaseService().client
+          .from(SparrowConstants.tableReels)
+          .select()
+          .eq('user_id', _profile!['id'])
+          .order('created_at', ascending: false);
+
+      if (mounted) {
+        setState(() {
+          _reels = List<Map<String, dynamic>>.from(response);
+        });
+      }
+    } catch (e) {
+      // Ignore
+    }
+  }
+
+  Future<void> _openChatWithProfile() async {
+    if (_profile == null) return;
+
+    AuthGuard.run(context, onAuthenticated: () async {
+      final targetId = _profile!['id'] as String?;
+      if (targetId == null) return;
+
+      final conversationId = await ConversationService.startConversation(targetId);
+      if (conversationId == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not start the conversation')),
+          );
+        }
+        return;
+      }
+
+      if (mounted) {
+        context.go('${SparrowConstants.routeDms}/chat/$conversationId');
+      }
+    }, actionName: 'message');
   }
 
   Future<void> _toggleFollow() async {
@@ -126,7 +173,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: RippleColors.background,
+      backgroundColor: SparrowColors.background,
       appBar: AppBar(
         title: _profile != null
             ? Text(
@@ -175,13 +222,13 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               ],
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: RippleColors.primary))
+          ? Center(child: CircularProgressIndicator(color: SparrowColors.primary))
           : _profile == null
               ? _buildUserNotFound()
               : RefreshIndicator(
                   onRefresh: _loadProfile,
-                  color: RippleColors.primary,
-                  backgroundColor: RippleColors.surface,
+                  color: SparrowColors.primary,
+                  backgroundColor: SparrowColors.surface,
                   child: CustomScrollView(
                     slivers: [
                       // Profile header
@@ -202,10 +249,10 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                         delegate: _SliverTabBarDelegate(
                           TabBar(
                             controller: _tabController,
-                            indicatorColor: RippleColors.primary,
+                            indicatorColor: SparrowColors.primary,
                             indicatorWeight: 3,
-                            labelColor: RippleColors.textPrimary,
-                            unselectedLabelColor: RippleColors.textSecondary,
+                            labelColor: SparrowColors.textPrimary,
+                            unselectedLabelColor: SparrowColors.textSecondary,
                             labelStyle: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
@@ -214,10 +261,9 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
                             ),
-                            tabs: const [
+                            tabs: [
                               Tab(icon: SvgPicture.asset('assets/icons/grid_on.svg', width: 24, height: 24)),
                               Tab(icon: SvgPicture.asset('assets/icons/video_library.svg', width: 24, height: 24)),
-                              Tab(icon: SvgPicture.asset('assets/icons/person_outline.svg', width: 24, height: 24)),
                             ],
                           ),
                         ),
@@ -229,7 +275,6 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                         children: [
                           _buildPostsGrid(),
                           _buildReelsGrid(),
-                          _buildTaggedGrid(),
                         ],
                       ),
                     ],
@@ -244,8 +289,8 @@ class _UserProfileScreenState extends State<UserProfileScreen>
       child: Row(
         children: [
           CircleAvatar(
-            radius: RippleConstants.avatarSizeLarge / 2,
-            backgroundColor: RippleColors.surfaceVariant,
+            radius: SparrowConstants.avatarSizeLarge / 2,
+            backgroundColor: SparrowColors.surfaceVariant,
             backgroundImage: _profile?['avatar_url'] != null
                 ? CachedNetworkImageProvider(_profile!['avatar_url'])
                 : null,
@@ -253,7 +298,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                 ? Text(
                     _profile?['username']?[0]?.toUpperCase() ?? '?',
                     style: const TextStyle(
-                      color: RippleColors.textPrimary,
+                      color: SparrowColors.textPrimary,
                       fontWeight: FontWeight.w600,
                       fontSize: 32,
                     ),
@@ -279,14 +324,20 @@ class _UserProfileScreenState extends State<UserProfileScreen>
             count: _followersCount,
             label: 'Followers',
             onTap: () {
-              // TODO: Show followers list
+              final id = _profile?['id'] as String?;
+              if (id != null) {
+                FollowersListSheet.show(context, profileId: id, isFollowers: true);
+              }
             },
           ),
           _StatItem(
             count: _followingCount,
             label: 'Following',
             onTap: () {
-              // TODO: Show following list
+              final id = _profile?['id'] as String?;
+              if (id != null) {
+                FollowersListSheet.show(context, profileId: id, isFollowers: false);
+              }
             },
           ),
         ],
@@ -323,7 +374,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
             Text(
               website,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: RippleColors.primary,
+                color: SparrowColors.primary,
               ),
             ),
           ],
@@ -340,11 +391,11 @@ class _UserProfileScreenState extends State<UserProfileScreen>
           children: [
             Expanded(
               child: OutlinedButton(
-                onPressed: () => context.go(RippleConstants.routeEditProfile),
+                onPressed: () => context.go(SparrowConstants.routeEditProfile),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+                    borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
                   ),
                 ),
                 child: const Text('Edit Profile'),
@@ -353,11 +404,11 @@ class _UserProfileScreenState extends State<UserProfileScreen>
             const SizedBox(width: 12),
             Expanded(
               child: OutlinedButton(
-                onPressed: () => context.go(RippleConstants.routeSettings),
+                onPressed: () => context.go(SparrowConstants.routeSettings),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+                    borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
                   ),
                 ),
                 child: const Text('Settings'),
@@ -376,14 +427,14 @@ class _UserProfileScreenState extends State<UserProfileScreen>
             child: ElevatedButton(
               onPressed: _toggleFollow,
               style: ElevatedButton.styleFrom(
-                backgroundColor: _isFollowing ? RippleColors.surfaceVariant : RippleColors.primary,
-                foregroundColor: _isFollowing ? RippleColors.textPrimary : RippleColors.textOnPrimary,
+                backgroundColor: _isFollowing ? SparrowColors.surfaceVariant : SparrowColors.primary,
+                foregroundColor: _isFollowing ? SparrowColors.textPrimary : SparrowColors.textOnPrimary,
                 side: _isFollowing
-                    ? BorderSide(color: RippleColors.border, width: 1)
+                    ? BorderSide(color: SparrowColors.border, width: 1)
                     : BorderSide.none,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
                 ),
               ),
               child: Text(_isFollowing ? 'Following' : 'Follow'),
@@ -392,13 +443,11 @@ class _UserProfileScreenState extends State<UserProfileScreen>
           const SizedBox(width: 12),
           Expanded(
             child: OutlinedButton(
-              onPressed: () {
-                // TODO: Open chat
-              },
+              onPressed: () => _openChatWithProfile(),
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+                  borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
                 ),
               ),
               child: const Text('Message'),
@@ -410,7 +459,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   }
 
   Widget _buildPostsGrid() {
-    if (_posts.isEmpty) {
+    if (_chirps.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -419,13 +468,13 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               'assets/icons/photo_library.svg',
               width: 64,
               height: 64,
-              colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+              colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
             ),
             const SizedBox(height: 16),
             Text(
               'No posts yet',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: RippleColors.textSecondary,
+                color: SparrowColors.textSecondary,
               ),
             ),
           ],
@@ -443,12 +492,27 @@ class _UserProfileScreenState extends State<UserProfileScreen>
       ),
       physics: const NeverScrollableScrollPhysics(),
       shrinkWrap: true,
-      itemCount: _posts.length,
-      itemBuilder: (context, index) => _buildGridItem(_posts[index]),
+      itemCount: _chirps.length,
+      itemBuilder: (context, index) => _buildGridItem(_chirps[index]),
     );
   }
 
   Widget _buildReelsGrid() {
+    if (_reels.isNotEmpty) {
+      return GridView.builder(
+        padding: const EdgeInsets.all(2),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          crossAxisSpacing: 2,
+          mainAxisSpacing: 2,
+          childAspectRatio: 1,
+        ),
+        physics: const NeverScrollableScrollPhysics(),
+        shrinkWrap: true,
+        itemCount: _reels.length,
+        itemBuilder: (context, index) => _buildReelGridItem(_reels[index]),
+      );
+    }
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -457,13 +521,13 @@ class _UserProfileScreenState extends State<UserProfileScreen>
             'assets/icons/video_library.svg',
             width: 64,
             height: 64,
-            colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+            colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
           ),
           const SizedBox(height: 16),
           Text(
             'No Reels yet',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: RippleColors.textSecondary,
+              color: SparrowColors.textSecondary,
             ),
           ),
         ],
@@ -471,22 +535,52 @@ class _UserProfileScreenState extends State<UserProfileScreen>
     );
   }
 
-  Widget _buildTaggedGrid() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+  Widget _buildReelGridItem(Map<String, dynamic> reel) {
+    final thumb = reel['thumbnail_url'] as String? ?? reel['video_url'] as String?;
+    if (thumb == null || thumb.isEmpty) return const SizedBox.shrink();
+
+    return GestureDetector(
+      onTap: () => context.go('${SparrowConstants.routeReels}/reel/${reel['id']}'),
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          SvgPicture.asset(
-            'assets/icons/person_outline.svg',
-            width: 64,
-            height: 64,
-            colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+          CachedNetworkImage(
+            imageUrl: thumb,
+            fit: BoxFit.cover,
+            placeholder: (context, url) => Container(
+              color: SparrowColors.surfaceVariant,
+              child: Center(
+                child: CircularProgressIndicator(
+                  color: SparrowColors.primary,
+                  strokeWidth: 1.5,
+                ),
+              ),
+            ),
+            errorWidget: (context, url, error) => Container(
+              color: SparrowColors.surfaceVariant,
+              child: SvgPicture.asset(
+                'assets/icons/video_library.svg',
+                width: 32,
+                height: 32,
+                colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
+              ),
+            ),
           ),
-          const SizedBox(height: 16),
-          Text(
-            'No tagged posts',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: RippleColors.textSecondary,
+          Positioned(
+            bottom: 4,
+            right: 4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: SvgPicture.asset(
+                'assets/icons/play.svg',
+                width: 14,
+                height: 14,
+                colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
+              ),
             ),
           ),
         ],
@@ -494,20 +588,19 @@ class _UserProfileScreenState extends State<UserProfileScreen>
     );
   }
 
-  Widget _buildGridItem(Map<String, dynamic> post) {
-    final mediaUrls = _getMediaUrls(post);
+
+  Widget _buildGridItem(Map<String, dynamic> chirp) {
+    final mediaUrls = _getMediaUrls(chirp);
     if (mediaUrls.isEmpty) return const SizedBox.shrink();
 
     final mediaUrl = mediaUrls.first;
-    final isVideo = post['media']?.firstWhere(
+    final isVideo = chirp['media']?.firstWhere(
       (m) => m['url'] == mediaUrl,
       orElse: () => <String, dynamic>{},
     )['type'] == 'video';
 
     return GestureDetector(
-      onTap: () {
-        // TODO: Navigate to post/reel detail
-      },
+      onTap: () => context.go('${SparrowConstants.routeFeed}/chirp/${chirp['id']}'),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -515,21 +608,21 @@ class _UserProfileScreenState extends State<UserProfileScreen>
             imageUrl: mediaUrl,
             fit: BoxFit.cover,
             placeholder: (context, url) => Container(
-              color: RippleColors.surfaceVariant,
+              color: SparrowColors.surfaceVariant,
               child: Center(
                 child: CircularProgressIndicator(
-                  color: RippleColors.primary,
+                  color: SparrowColors.primary,
                   strokeWidth: 1.5,
                 ),
               ),
             ),
             errorWidget: (context, url, error) => Container(
-              color: RippleColors.surfaceVariant,
+              color: SparrowColors.surfaceVariant,
               child: SvgPicture.asset(
                 'assets/icons/photo_library.svg',
                 width: 32,
                 height: 32,
-                colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
               ),
             ),
           ),
@@ -556,8 +649,8 @@ class _UserProfileScreenState extends State<UserProfileScreen>
     );
   }
 
-  List<String> _getMediaUrls(Map<String, dynamic> post) {
-    final media = post['media'] as List<dynamic>?;
+  List<String> _getMediaUrls(Map<String, dynamic> chirp) {
+    final media = chirp['media'] as List<dynamic>?;
     if (media == null) return [];
 
     return media
@@ -577,21 +670,21 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                color: RippleColors.surfaceVariant,
+                color: SparrowColors.surfaceVariant,
                 shape: BoxShape.circle,
               ),
               child: SvgPicture.asset(
                 'assets/icons/person_off.svg',
                 width: 40,
                 height: 40,
-                colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
               ),
             ),
             const SizedBox(height: 24),
             Text(
               'User not found',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                color: RippleColors.textPrimary,
+                color: SparrowColors.textPrimary,
               ),
             ),
             const SizedBox(height: 8),
@@ -599,7 +692,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               'The user @${widget.username} doesn\'t exist.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: RippleColors.textSecondary,
+                color: SparrowColors.textSecondary,
               ),
             ),
           ],
@@ -614,9 +707,9 @@ class _UserProfileScreenState extends State<UserProfileScreen>
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         decoration: BoxDecoration(
-          color: RippleColors.surface,
+          color: SparrowColors.surface,
           borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(RippleConstants.borderRadiusXLarge),
+            top: Radius.circular(SparrowConstants.borderRadiusXLarge),
           ),
         ),
         padding: const EdgeInsets.all(16),
@@ -628,7 +721,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               height: 4,
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: RippleColors.divider,
+                color: SparrowColors.divider,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -637,7 +730,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               title: const Text('Settings'),
               onTap: () {
                 Navigator.pop(context);
-                context.go(RippleConstants.routeSettings);
+                context.go(SparrowConstants.routeSettings);
               },
             ),
             ListTile(
@@ -650,23 +743,23 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               title: const Text('About'),
               onTap: () => Navigator.pop(context),
             ),
-            const Divider(color: RippleColors.divider),
+            const Divider(color: SparrowColors.divider),
             ListTile(
               leading: SvgPicture.asset(
                 'assets/icons/logout.svg',
                 width: 24,
                 height: 24,
-                colorFilter: ColorFilter.mode(RippleColors.error, BlendMode.srcIn),
+                colorFilter: ColorFilter.mode(SparrowColors.error, BlendMode.srcIn),
               ),
               title: Text(
                 'Log Out',
-                style: TextStyle(color: RippleColors.error),
+                style: TextStyle(color: SparrowColors.error),
               ),
               onTap: () async {
                 Navigator.pop(context);
                 await SupabaseService().signOut();
                 if (mounted) {
-                  context.go(RippleConstants.routeLogin);
+                  context.go(SparrowConstants.routeLogin);
                 }
               },
             ),
@@ -682,9 +775,9 @@ class _UserProfileScreenState extends State<UserProfileScreen>
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         decoration: BoxDecoration(
-          color: RippleColors.surface,
+          color: SparrowColors.surface,
           borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(RippleConstants.borderRadiusXLarge),
+            top: Radius.circular(SparrowConstants.borderRadiusXLarge),
           ),
         ),
         padding: const EdgeInsets.all(16),
@@ -696,24 +789,22 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               height: 4,
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: RippleColors.divider,
+                color: SparrowColors.divider,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
             ListTile(
               leading: SvgPicture.asset('assets/icons/flag.svg', width: 24, height: 24),
               title: const Text('Report'),
-              onTap: () => Navigator.pop(context),
-            ),
-            ListTile(
-              leading: SvgPicture.asset('assets/icons/block.svg', width: 24, height: 24),
-              title: const Text('Block'),
-              onTap: () => Navigator.pop(context),
-            ),
-            ListTile(
-              leading: SvgPicture.asset('assets/icons/visibility_off.svg', width: 24, height: 24),
-              title: const Text('Hide'),
-              onTap: () => Navigator.pop(context),
+              onTap: () {
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Thanks — our team reviews reports'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
             ),
           ],
         ),
@@ -750,7 +841,7 @@ class _StatItem extends StatelessWidget {
             Text(
               label,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: RippleColors.textSecondary,
+                color: SparrowColors.textSecondary,
               ),
             ),
           ],
@@ -781,7 +872,7 @@ class _SliverTabBarDelegate extends SliverPersistentHeaderDelegate {
     bool overlapsContent,
   ) {
     return Container(
-      color: RippleColors.background,
+      color: SparrowColors.background,
       child: tabBar,
     );
   }

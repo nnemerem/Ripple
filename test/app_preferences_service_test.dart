@@ -1,0 +1,67 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sparrow/core/services/app_preferences_service.dart';
+
+void main() {
+  group('AppPreferencesService.themeMode', () {
+    test('defaults to system', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.themeMode, 'system');
+    });
+
+    test('themeModeLabel returns correct label', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.themeModeLabel, 'System');
+    });
+
+    test('resolveThemeMode returns ThemeMode.system by default', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.resolveThemeMode(), ThemeMode.system);
+    });
+  });
+
+  group('AppPreferencesService.dataUsage', () {
+    test('defaults to standard', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.dataUsage, 'standard');
+    });
+
+    test('dataUsageLabel returns correct label', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.dataUsageLabel, 'Standard');
+    });
+  });
+
+  group('AppPreferencesService.contentPrefs', () {
+    test('defaults to allow', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.contentPrefs, 'allow');
+    });
+
+    test('contentPrefsLabel returns correct label', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.contentPrefsLabel, 'Allow all content');
+    });
+  });
+
+  group('AppPreferencesService.language', () {
+    test('defaults to en', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.language, 'en');
+    });
+  });
+
+  group('AppPreferencesService.reducedMotion', () {
+    test('defaults to false', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.reducedMotion, false);
+    });
+  });
+
+  group('AppPreferencesService.pushEnabled', () {
+    test('defaults to true', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.pushEnabled, true);
+    });
+  });
+}

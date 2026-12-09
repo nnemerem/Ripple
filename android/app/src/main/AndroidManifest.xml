@@ -13,13 +13,13 @@
         android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
-    <!-- BookNest's own background link (foreground service, no Google).
+    <!-- Sparrow's own background link (foreground service, no Google).
          remoteMessaging has no Android 15 dataSync time cap. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <application
-        android:label="BookNest"
+        android:label="Sparrow"
         android:name="${applicationName}"
         android:icon="@drawable/ic_launcher_logo">
         <activity
@@ -51,7 +51,7 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="booknest"/>
+                <data android:scheme="sparrow"/>
             </intent-filter>
         </activity>
         <!-- flutter_foreground_task: the background-link service.

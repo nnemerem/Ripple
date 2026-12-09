@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>BookNest</string>
+	<string>Sparrow</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>BookNest</string>
+	<string>Sparrow</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -50,13 +50,13 @@
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>BookNest uses the camera so you can take photos and record video clips with sound — always inside the app, never the phone's camera app.</string>
+	<string>Sparrow uses the camera so you can take photos and record video clips with sound — always inside the app, never the phone's camera app.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>The microphone records your voice messages and video clips with sound.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Pick photos from your library to share in chats and to design your book covers.</string>
+	<string>Pick photos from your library to share in chats and to design your chirp media.</string>
 	<key>NSUserNotificationsUsageDescription</key>
-	<string>Notifications let BookNest tell you about new chapters, replies and reading reminders.</string>
+	<string>Notifications let Sparrow tell you about new chapters, replies and reading reminders.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

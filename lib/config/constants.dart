@@ -1,8 +1,8 @@
-class RippleConstants {
+class SparrowConstants {
   // App info
-  static const String appName = 'Ripple';
+  static const String appName = 'Sparrow';
   static const String appVersion = '1.0.0';
-  static const String appBundleId = 'com.ripple.app';
+  static const String appBundleId = 'com.n.o_group.sparrow';
 
   // Supabase (injected at build time via --dart-define)
   // Using static getters with String.fromEnvironment for dart-define support
@@ -26,41 +26,79 @@ class RippleConstants {
   static const String routeExplore = '/explore';
   static const String routeDms = '/dms';
   static const String routeProfile = '/profile';
-  static const String routeCreatePost = '/create/post';
+  static const String routeCreateChirp = '/create/chirp';
   static const String routeCreateReel = '/create/reel';
   static const String routeCreateStory = '/create/story';
-  static const String routePostDetail = '/post/:id';
+  static const String routeChirpDetail = '/chirp/:id';
   static const String routeReelDetail = '/reel/:id';
   static const String routeUserProfile = '/user/:username';
   static const String routeChat = '/chat/:id';
   static const String routeSearch = '/search';
-  static const String routeSettings = '/settings';
-  static const String routeEditProfile = '/edit-profile';
+  static const String routeSettings = '/profile/settings';
+  static const String routeEditProfile = '/profile/edit-profile';
+  static const String routeNotifications = '/notifications';
+  static const String routeBlockedAccounts = '/profile/blocked-accounts';
+  static const String routeRestrictedAccounts = '/profile/restricted-accounts';
+  static const String routeNotificationPreferences =
+      '/profile/notification-preferences';
+  static const String routeDeactivateAccount = '/profile/deactivate-account';
+  static const String routeDeleteAccount = '/profile/delete-account';
+  static const String routeHiddenWords = '/profile/hidden-words';
+  static const String routeCommentFilters = '/profile/comment-filters';
+  static const String routeAppPreferences = '/profile/preferences';
+
+  // Legal routes (Settings → About → Legal)
+  static const String routeLegalPolicies = '/profile/legal';
+  static const String routeLegalPolicy = '/profile/legal/:policy';
+  static const String routeStoryViewers = '/profile/story-viewers/:storyId';
+
+  // Moderation routes
+  static const String routeReport = '/report/:targetType/:targetId';
+  static const String routeAppeals = '/profile/appeals';
+  static const String routeModerationQueue = '/moderation/queue';
 
   // Storage buckets
   static const String bucketAvatars = 'avatars';
-  static const String bucketPosts = 'posts';
+  static const String bucketChirps = 'posts';
   static const String bucketReels = 'reels';
   static const String bucketStories = 'stories';
 
   // Database tables
   static const String tableProfiles = 'profiles';
-  static const String tablePosts = 'posts';
+  static const String tableChirps = 'posts';
   static const String tableReels = 'reels';
   static const String tableStories = 'stories';
   static const String tableFollows = 'follows';
-  static const String tableLikes = 'likes';
-  static const String tableComments = 'comments';
+  static const String tableChirpComments = 'post_comments';
+  static const String tableReelComments = 'reel_comments';
   static const String tableMessages = 'messages';
   static const String tableConversations = 'conversations';
   static const String tableConversationParticipants = 'conversation_participants';
-  static const String tableSavedPosts = 'saved_posts';
+  static const String tableSavedChirps = 'saved_posts';
   static const String tableNotifications = 'notifications';
+  static const String tableStoryViews = 'story_views';
+  static const String tableSavedCollections = 'saved_collections';
+  static const String tableSavedCollectionItems = 'saved_collection_items';
+  static const String tableChirpCommentFlutters = 'post_comment_likes';
+  static const String tableReelCommentFlutters = 'reel_comment_likes';
+  static const String tableChirpCommentReactions = 'post_comment_reactions';
+  static const String tableReelCommentReactions = 'reel_comment_reactions';
+  static const String tableChirpRechirps = 'post_reposts';
+  static const String tableReelRechirps = 'reel_reposts';
+  static const String tableBlockedAccounts = 'blocked_accounts';
+  static const String tableRestrictedAccounts = 'restricted_accounts';
+  static const String tableHiddenWords = 'hidden_words';
+  static const String tableCommentFilters = 'comment_filters';
+  static const String tableMessageReactions = 'message_reactions';
+  static const String tableTypingIndicators = 'typing_indicators';
+  static const String tableReports = 'reports';
+  static const String tableAppeals = 'appeals';
+  static const String tableContentFlags = 'content_flags';
 
-  // Post types
-  static const String postTypeImage = 'image';
-  static const String postTypeCarousel = 'carousel';
-  static const String postTypeVideo = 'video';
+  // Chirp types
+  static const String chirpTypeImage = 'image';
+  static const String chirpTypeCarousel = 'carousel';
+  static const String chirpTypeVideo = 'video';
 
   // Reel settings
   static const int maxReelDurationSeconds = 90;
@@ -93,8 +131,8 @@ class RippleConstants {
 
   // Default placeholder images
   static const String placeholderAvatar = 'https://api.dicebear.com/7.x/avataaars/svg?seed=';
-  static const String placeholderPost = 'https://picsum.photos/seed/ripple/614/614';
-  static const String placeholderReel = 'https://picsum.photos/seed/ripple_reel/340/600';
+  static const String placeholderChirp = 'https://picsum.photos/seed/sparrow/614/614';
+  static const String placeholderReel = 'https://picsum.photos/seed/sparrow_reel/340/600';
 
   // Regex patterns
   static final RegExp usernameRegex = RegExp(r'^[a-zA-Z0-9._]{1,30}$');
@@ -107,5 +145,15 @@ class RippleConstants {
   static const bool enableStories = true;
   static const bool enableDms = true;
   static const bool enableSearch = true;
-  static const bool enableSavePosts = true;
+  static const bool enableSaveChirps = true;
+
+  // Creator tools routes
+  static const String routeCreatorDashboard = '/profile/creator/dashboard';
+  static const String routeCreatorInsights = '/profile/creator/insights';
+  static const String routeCreatorScheduled = '/profile/creator/scheduled';
+  static const String routeAccountSwitching = '/profile/creator/account-switching';
+
+  // Creator tools tables
+  static const String tableCreatorInsights = 'creator_insights';
+  static const String tableScheduledPosts = 'scheduled_posts';
 }

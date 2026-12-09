@@ -1,11 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:timeago/timeago.dart' as timeago;
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../services/supabase_service.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
 
 class ChatScreen extends StatefulWidget {
   final String conversationId;
@@ -17,25 +19,46 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
+  final ImagePicker _picker = ImagePicker();
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _messageController = TextEditingController();
+  StreamSubscription<List<Map<String, dynamic>>>? _messagesSubscription;
+  StreamSubscription<List<Map<String, dynamic>>>? _typingSubscription;
   List<Map<String, dynamic>> _messages = [];
-  Map<String, dynamic>? _conversation;
   Map<String, dynamic>? _otherParticipant;
   bool _isLoading = true;
   bool _isSending = false;
+
+  // Message reactions cache: messageId -> {emoji: count, userReactions: Set}
+  final Map<String, Map<String, dynamic>> _messageReactions = {};
+
+  // Typing indicator state
+  final Set<String> _typingUsers = {};
+  StreamSubscription<List<Map<String, dynamic>>>? _typingStreamSubscription;
+
+  // Message being edited (null = not editing)
+  String? _editingMessageId;
+  final TextEditingController _editController = TextEditingController();
+
+  // Reply target (null = not replying)
+  Map<String, dynamic>? _replyTarget;
 
   @override
   void initState() {
     super.initState();
     _loadConversation();
     _subscribeToMessages();
+    _subscribeToTyping();
   }
 
   @override
   void dispose() {
+    _messagesSubscription?.cancel();
+    _typingSubscription?.cancel();
+    _typingStreamSubscription?.cancel();
     _scrollController.dispose();
     _messageController.dispose();
+    _editController.dispose();
     super.dispose();
   }
 
@@ -46,7 +69,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
       // Get conversation details
       final convResponse = await SupabaseService().client
-          .from(RippleConstants.tableConversations)
+          .from(SparrowConstants.tableConversations)
           .select('''
             *,
             participants:conversation_participants!inner (
@@ -56,8 +79,6 @@ class _ChatScreenState extends State<ChatScreen> {
           ''')
           .eq('id', widget.conversationId)
           .single();
-
-      _conversation = convResponse;
 
       // Find other participant
       final participants = convResponse['participants'] as List<dynamic>;
@@ -69,7 +90,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
       // Get messages
       final msgResponse = await SupabaseService().client
-          .from(RippleConstants.tableMessages)
+          .from(SparrowConstants.tableMessages)
           .select()
           .eq('conversation_id', widget.conversationId)
           .order('created_at', ascending: true)
@@ -81,6 +102,8 @@ class _ChatScreenState extends State<ChatScreen> {
           _isLoading = false;
         });
         _scrollToBottom();
+        _markIncomingAsRead();
+        _loadReactionsForVisibleMessages();
       }
     } catch (e) {
       if (mounted) {
@@ -90,18 +113,55 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _subscribeToMessages() {
-    SupabaseService().client
-        .from(RippleConstants.tableMessages)
+    _messagesSubscription = SupabaseService().client
+        .from(SparrowConstants.tableMessages)
         .stream(primaryKey: ['id'])
         .eq('conversation_id', widget.conversationId)
         .listen((data) {
-      if (mounted) {
-        setState(() {
-          _messages = data;
+      if (!mounted) return;
+      setState(() {
+        // Merge by id: stream events may carry changed rows only, so
+        // replacing the list would drop history.
+        final incoming = List<Map<String, dynamic>>.from(data);
+        for (final msg in incoming) {
+          final idx = _messages.indexWhere((m) => m['id'] == msg['id']);
+          if (idx == -1) {
+            _messages.add(msg);
+          } else {
+            _messages[idx] = msg;
+          }
+        }
+        _messages.sort((a, b) {
+          final ac = a['created_at'] as String? ?? '';
+          final bc = b['created_at'] as String? ?? '';
+          return ac.compareTo(bc);
         });
-        _scrollToBottom();
-      }
+      });
+      _scrollToBottom();
+      _markIncomingAsRead();
     });
+  }
+
+  void _markIncomingAsRead() {
+    final currentUserId = SupabaseService().currentUser?.id;
+    if (currentUserId == null) return;
+
+    final unreadIds = _messages
+        .where((m) => m['sender_id'] != currentUserId && m['is_read'] != true)
+        .map((m) => m['id'] as String?)
+        .whereType<String>()
+        .toList();
+
+    if (unreadIds.isEmpty) return;
+
+    for (final id in unreadIds) {
+      SupabaseService().client
+          .from(SparrowConstants.tableMessages)
+          .update({'is_read': true})
+          .eq('id', id)
+          .then((_) {})
+          .catchError((_) {});
+    }
   }
 
   void _scrollToBottom() {
@@ -109,11 +169,333 @@ class _ChatScreenState extends State<ChatScreen> {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
-          duration: RippleConstants.animationFast,
+          duration: SparrowConstants.animationFast,
           curve: Curves.easeOut,
         );
       }
     });
+  }
+
+  void _subscribeToTyping() {
+    final currentUserId = SupabaseService().currentUser?.id;
+    if (currentUserId == null) return;
+
+    _typingStreamSubscription = SupabaseService().client
+        .from(SparrowConstants.tableTypingIndicators)
+        .stream(primaryKey: ['conversation_id', 'user_id'])
+        .eq('conversation_id', widget.conversationId)
+        .listen((data) {
+      if (!mounted) return;
+      setState(() {
+        _typingUsers.clear();
+        for (final row in data) {
+          final userId = row['user_id'] as String?;
+          if (userId != null && userId != currentUserId) {
+            _typingUsers.add(userId);
+          }
+        }
+      });
+    });
+  }
+
+  Future<void> _loadReactionsForVisibleMessages() async {
+    final currentUserId = SupabaseService().currentUser?.id;
+    if (currentUserId == null) return;
+
+    for (final message in _messages) {
+      final messageId = message['id'] as String?;
+      if (messageId == null || _messageReactions.containsKey(messageId)) continue;
+      try {
+        final reactions = await SupabaseService().getMessageReactions(messageId);
+        if (mounted) {
+          setState(() {
+            _messageReactions[messageId] = reactions;
+          });
+        }
+      } catch (_) {
+        // Reactions are non-critical
+      }
+    }
+  }
+
+  Future<void> _toggleReaction(String messageId, String emoji) async {
+    final currentUserId = SupabaseService().currentUser?.id;
+    if (currentUserId == null) return;
+
+    final current = _messageReactions[messageId];
+    final userReactions = current?['userReactions'] as Set<String>? ?? {};
+    final hasReaction = userReactions.contains(emoji);
+
+    try {
+      if (hasReaction) {
+        await SupabaseService().removeMessageReaction(messageId, emoji);
+      } else {
+        await SupabaseService().addMessageReaction(messageId, emoji);
+      }
+
+      // Optimistically update
+      final reactions = Map<String, int>.from(current?['reactions'] ?? {});
+      if (hasReaction) {
+        reactions[emoji] = (reactions[emoji] ?? 1) - 1;
+        if (reactions[emoji]! <= 0) reactions.remove(emoji);
+        userReactions.remove(emoji);
+      } else {
+        reactions[emoji] = (reactions[emoji] ?? 0) + 1;
+        userReactions.add(emoji);
+      }
+
+      if (mounted) {
+        setState(() {
+          _messageReactions[messageId] = {
+            'reactions': reactions,
+            'userReactions': Set<String>.from(userReactions),
+          };
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to update reaction'),
+            backgroundColor: SparrowColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  void _showMessageOptions(Map<String, dynamic> message) {
+    final isOwn = message['sender_id'] == SupabaseService().currentUser?.id;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        decoration: BoxDecoration(
+          color: SparrowColors.surface,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(SparrowConstants.borderRadiusXLarge),
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.reply, color: SparrowColors.primary),
+                title: const Text('Reply', style: TextStyle(color: SparrowColors.textPrimary)),
+                onTap: () {
+                  Navigator.pop(context);
+                  setState(() => _replyTarget = message);
+                },
+              ),
+              if (isOwn) ...[
+                ListTile(
+                  leading: const Icon(Icons.edit, color: SparrowColors.primary),
+                  title: const Text('Edit', style: TextStyle(color: SparrowColors.textPrimary)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _startEditing(message);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.delete, color: SparrowColors.error),
+                  title: const Text('Delete', style: TextStyle(color: SparrowColors.error)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _confirmDelete(message);
+                  },
+                ),
+              ],
+              ListTile(
+                leading: const Icon(Icons.close, color: SparrowColors.textTertiary),
+                title: const Text('Cancel', style: TextStyle(color: SparrowColors.textSecondary)),
+                onTap: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _startEditing(Map<String, dynamic> message) {
+    _editingMessageId = message['id'] as String;
+    _editController.text = message['content'] as String? ?? '';
+    _messageController.clear();
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: SparrowColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusXLarge),
+        ),
+        title: const Text(
+          'Edit message',
+          style: TextStyle(color: SparrowColors.textPrimary),
+        ),
+        content: TextField(
+          controller: _editController,
+          style: const TextStyle(color: SparrowColors.textPrimary),
+          autofocus: true,
+          maxLines: 3,
+          decoration: InputDecoration(
+            hintText: 'Edit your message...',
+            hintStyle: TextStyle(color: SparrowColors.textTertiary),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+              borderSide: BorderSide(color: SparrowColors.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+              borderSide: BorderSide(color: SparrowColors.primary),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _editingMessageId = null;
+              _editController.clear();
+            },
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final newContent = _editController.text.trim();
+              if (newContent.isEmpty) return;
+              Navigator.pop(context);
+              if (_editingMessageId == null) return;
+              try {
+                await SupabaseService().editMessage(_editingMessageId!, newContent);
+                if (mounted) {
+                  setState(() => _editingMessageId = null);
+                  _editController.clear();
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Failed to edit message'),
+                      backgroundColor: SparrowColors.error,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: SparrowColors.primary),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDelete(Map<String, dynamic> message) {
+    final messageId = message['id'] as String;
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: SparrowColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusXLarge),
+        ),
+        title: const Text(
+          'Delete message?',
+          style: TextStyle(color: SparrowColors.textPrimary),
+        ),
+        content: const Text(
+          'This message will be deleted for everyone.',
+          style: TextStyle(color: SparrowColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              try {
+                await SupabaseService().deleteMessage(messageId);
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Failed to delete message'),
+                      backgroundColor: SparrowColors.error,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: SparrowColors.error),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _sendImage(ImageSource source) async {
+    final currentUserId = SupabaseService().currentUser?.id;
+    if (currentUserId == null || _isSending) return;
+
+    try {
+      final xfile = await _picker.pickImage(source: source);
+      if (xfile == null) return;
+
+      setState(() => _isSending = true);
+
+      final bytes = await xfile.readAsBytes();
+      final extension = xfile.name.contains('.') ? xfile.name.split('.').last.toLowerCase() : 'jpg';
+      final path = 'chat/$currentUserId/${DateTime.now().millisecondsSinceEpoch}.$extension';
+
+      final url = await SupabaseService().uploadFile(
+        bucket: SparrowConstants.bucketChirps,
+        path: path,
+        bytes: bytes,
+        contentType: xfile.mimeType ?? 'image/jpeg',
+      );
+
+      if (url == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Failed to upload image'), backgroundColor: SparrowColors.error, behavior: SnackBarBehavior.floating),
+          );
+        }
+        return;
+      }
+
+      await SupabaseService().client.from(SparrowConstants.tableMessages).insert({
+        'conversation_id': widget.conversationId,
+        'sender_id': currentUserId,
+        'content': '',
+        'media_url': url,
+        'message_type': 'image',
+        'created_at': DateTime.now().toIso8601String(),
+      });
+
+      await SupabaseService().client
+          .from(SparrowConstants.tableConversations)
+          .update({'updated_at': DateTime.now().toIso8601String()})
+          .eq('id', widget.conversationId);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to send image'), backgroundColor: SparrowColors.error, behavior: SnackBarBehavior.floating),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSending = false);
+      }
+    }
   }
 
   Future<void> _sendMessage() async {
@@ -125,19 +507,22 @@ class _ChatScreenState extends State<ChatScreen> {
 
     setState(() => _isSending = true);
     _messageController.clear();
+    final replyTarget = _replyTarget;
+    setState(() => _replyTarget = null);
 
     try {
-      await SupabaseService().client.from(RippleConstants.tableMessages).insert({
+      await SupabaseService().client.from(SparrowConstants.tableMessages).insert({
         'conversation_id': widget.conversationId,
         'sender_id': currentUserId,
         'content': content,
         'message_type': 'text',
+        if (replyTarget != null) 'reply_to': replyTarget['id'],
         'created_at': DateTime.now().toIso8601String(),
       });
 
       // Update conversation timestamp
       await SupabaseService().client
-          .from(RippleConstants.tableConversations)
+          .from(SparrowConstants.tableConversations)
           .update({'updated_at': DateTime.now().toIso8601String()})
           .eq('id', widget.conversationId);
     } catch (e) {
@@ -145,7 +530,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to send message'),
-            backgroundColor: RippleColors.error,
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -160,18 +545,21 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: RippleColors.background,
+      backgroundColor: SparrowColors.background,
       appBar: AppBar(
         title: _otherParticipant != null
             ? GestureDetector(
                 onTap: () {
-                  // TODO: Navigate to user profile
+                  final username = _otherParticipant!['username'] as String?;
+                  if (username != null) {
+                    context.go('/user/$username');
+                  }
                 },
                 child: Row(
                   children: [
                     CircleAvatar(
                       radius: 18,
-                      backgroundColor: RippleColors.surfaceVariant,
+                      backgroundColor: SparrowColors.surfaceVariant,
                       backgroundImage: _otherParticipant!['avatar_url'] != null
                           ? CachedNetworkImageProvider(_otherParticipant!['avatar_url'])
                           : null,
@@ -179,7 +567,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           ? Text(
                               _otherParticipant!['username']?[0]?.toUpperCase() ?? '?',
                               style: const TextStyle(
-                                color: RippleColors.textPrimary,
+                                color: SparrowColors.textPrimary,
                                 fontWeight: FontWeight.w600,
                                 fontSize: 12,
                               ),
@@ -199,87 +587,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               )
             : const Text('Chat'),
-        actions: [
-          IconButton(
-            icon: SvgPicture.asset(
-              'assets/icons/video_call.svg',
-              width: 26,
-              height: 26,
-            ),
-            onPressed: () {
-              // TODO: Video call
-            },
-          ),
-          IconButton(
-            icon: SvgPicture.asset(
-              'assets/icons/call.svg',
-              width: 26,
-              height: 26,
-            ),
-            onPressed: () {
-              // TODO: Voice call
-            },
-          ),
-          PopupMenuButton<String>(
-            icon: SvgPicture.asset(
-              'assets/icons/more_vert.svg',
-              width: 26,
-              height: 26,
-            ),
-            color: RippleColors.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(RippleConstants.borderRadiusLarge),
-            ),
-            onSelected: (value) {
-              // TODO: Handle menu actions
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'media',
-                child: Row(
-                  children: [
-                    SvgPicture.asset('assets/icons/photo_library.svg', width: 18, height: 18),
-                    const SizedBox(width: 12),
-                    const Text('Media, Links & Docs'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'search',
-                child: Row(
-                  children: [
-                    SvgPicture.asset('assets/icons/search.svg', width: 18, height: 18),
-                    const SizedBox(width: 12),
-                    const Text('Search'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'mute',
-                child: Row(
-                  children: [
-                    SvgPicture.asset('assets/icons/mute.svg', width: 18, height: 18),
-                    const SizedBox(width: 12),
-                    const Text('Mute'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'block',
-                child: Row(
-                  children: [
-                    SvgPicture.asset('assets/icons/block.svg', width: 18, height: 18),
-                    const SizedBox(width: 12),
-                    const Text('Block'),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: RippleColors.primary))
+          ? Center(child: CircularProgressIndicator(color: SparrowColors.primary))
           : Column(
               children: [
                 // Messages list
@@ -310,79 +620,250 @@ class _ChatScreenState extends State<ChatScreen> {
     final content = message['content'] as String?;
     final createdAt = message['created_at'] as String?;
     final messageType = message['message_type'] as String? ?? 'text';
+    final messageId = message['id'] as String? ?? '';
+    final isEdited = message['edited_at'] != null;
+    final replyTo = message['reply_to'] as String?;
+    final reactions = _messageReactions[messageId];
 
-    return Align(
-      alignment: isOwn ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.75,
-        ),
-        child: Column(
-          crossAxisAlignment:
-              isOwn ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: isOwn
-                    ? RippleColors.primary
-                    : RippleColors.surfaceVariant,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(16),
-                  topRight: const Radius.circular(16),
-                  bottomLeft: Radius.circular(isOwn ? 16 : 4),
-                  bottomRight: Radius.circular(isOwn ? 4 : 16),
+    return GestureDetector(
+      onLongPress: () => _showMessageOptions(message),
+      child: Align(
+        alignment: isOwn ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.of(context).size.width * 0.75,
+          ),
+          child: Column(
+            crossAxisAlignment:
+                isOwn ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            children: [
+              // Reply context
+              if (replyTo != null) ...[
+                _buildReplyPreview(message, replyTo),
+                const SizedBox(height: 4),
+              ],
+
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: isOwn
+                      ? SparrowColors.primary
+                      : SparrowColors.surfaceVariant,
+                  borderRadius: BorderRadius.only(
+                    topLeft: const Radius.circular(16),
+                    topRight: const Radius.circular(16),
+                    bottomLeft: Radius.circular(isOwn ? 16 : 4),
+                    bottomRight: Radius.circular(isOwn ? 4 : 16),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (messageType == 'image') _buildImageMessage(message) else ...[
+                      if (_replyTarget?['id'] == messageId && !isOwn)
+                        Text(
+                          'Replying to ${_otherParticipant?['username'] ?? 'someone'}',
+                          style: TextStyle(
+                            color: isOwn
+                                ? SparrowColors.textOnPrimary.withValues(alpha: 0.8)
+                                : SparrowColors.textPrimary.withValues(alpha: 0.8),
+                            fontSize: 11,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                      Text(
+                        content ?? '',
+                        style: TextStyle(
+                          color: isOwn
+                              ? SparrowColors.textOnPrimary
+                              : SparrowColors.textPrimary,
+                          fontSize: 15,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                    if (isEdited)
+                      Text(
+                        'Edited',
+                        style: TextStyle(
+                          color: isOwn
+                              ? SparrowColors.textOnPrimary.withValues(alpha: 0.6)
+                              : SparrowColors.textPrimary.withValues(alpha: 0.6),
+                          fontSize: 9,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              child: messageType == 'image'
-                  ? _buildImageMessage(message)
-                  : Text(
-                      content ?? '',
-                      style: TextStyle(
-                        color: isOwn
-                            ? RippleColors.textOnPrimary
-                            : RippleColors.textPrimary,
-                        fontSize: 15,
-                        height: 1.4,
+
+              // Reactions row
+              if (reactions != null && reactions['reactions'] != null)
+                Container(
+                  margin: const EdgeInsets.only(top: 6),
+                  child: _buildReactionsRow(messageId, reactions),
+                ),
+
+              const SizedBox(height: 2),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (createdAt != null)
+                      Text(
+                        _formatTime(createdAt),
+                        style: TextStyle(
+                          color: SparrowColors.textTertiary,
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
-            ),
-            const SizedBox(height: 2),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (createdAt != null)
-                    Text(
-                      _formatTime(createdAt),
-                      style: TextStyle(
-                        color: RippleColors.textTertiary,
-                        fontSize: 11,
-                      ),
-                    ),
-                  if (isOwn) ...[
-                    const SizedBox(width: 4),
-                    SvgPicture.asset(
-                      message['is_read'] == true
-                          ? 'assets/icons/done_all.svg'
-                          : 'assets/icons/check.svg',
-                      width: 12,
-                      height: 12,
-                      colorFilter: ColorFilter.mode(
+                    if (isOwn) ...[
+                      const SizedBox(width: 4),
+                      SvgPicture.asset(
                         message['is_read'] == true
-                            ? RippleColors.primary
-                            : RippleColors.textTertiary,
-                        BlendMode.srcIn,
+                            ? 'assets/icons/done_all.svg'
+                            : 'assets/icons/check.svg',
+                        width: 12,
+                        height: 12,
+                        colorFilter: ColorFilter.mode(
+                          message['is_read'] == true
+                              ? SparrowColors.primary
+                              : SparrowColors.textTertiary,
+                          BlendMode.srcIn,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReactionsRow(String messageId, Map<String, dynamic> reactions) {
+    final reactionMap = reactions['reactions'] as Map<String, int>?;
+    final userReactions = reactions['userReactions'] as Set<String>?;
+
+    if (reactionMap == null || reactionMap.isEmpty) return const SizedBox.shrink();
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: reactionMap.entries.map((entry) {
+        final emoji = entry.key;
+        final count = entry.value;
+        final hasUserReaction = userReactions?.contains(emoji) ?? false;
+
+        return GestureDetector(
+          onTap: () => _toggleReaction(messageId, emoji),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: hasUserReaction
+                  ? SparrowColors.primary.withValues(alpha: 0.2)
+                  : SparrowColors.surfaceVariant,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: hasUserReaction
+                    ? SparrowColors.primary
+                    : SparrowColors.border,
+                width: 1,
               ),
             ),
-          ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  emoji,
+                  style: const TextStyle(fontSize: 14),
+                ),
+                if (count > 1)
+                  Text(
+                    ' $count',
+                    style: TextStyle(
+                      color: SparrowColors.textPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildReplyPreview(Map<String, dynamic> message, String replyToId) {
+    final replied = _messages.firstWhere(
+      (m) => m['id'] == replyToId,
+      orElse: () => <String, dynamic>{},
+    );
+    if (replied.isEmpty) return const SizedBox.shrink();
+
+    final repliedContent = replied['content'] as String?;
+    final repliedSenderId = replied['sender_id'] as String?;
+    final currentUserId = SupabaseService().currentUser?.id;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: SparrowColors.surfaceVariant.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(8),
+        border: Border(
+          left: BorderSide(color: SparrowColors.primary, width: 3),
         ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 2,
+            height: 20,
+            color: SparrowColors.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  repliedSenderId == currentUserId ? 'You' : _otherParticipant?['username'] ?? 'Someone',
+                  style: TextStyle(
+                    color: SparrowColors.textTertiary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  repliedContent ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: SparrowColors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_replyTarget?['id'] == replyToId)
+            GestureDetector(
+              onTap: () => setState(() => _replyTarget = null),
+              child: const Icon(
+                Icons.close,
+                size: 16,
+                color: SparrowColors.textTertiary,
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -401,18 +882,18 @@ class _ChatScreenState extends State<ChatScreen> {
         placeholder: (context, url) => Container(
           width: 200,
           height: 200,
-          color: RippleColors.surfaceVariant,
+          color: SparrowColors.surfaceVariant,
           child: Center(
-            child: CircularProgressIndicator(color: RippleColors.primary),
+            child: CircularProgressIndicator(color: SparrowColors.primary),
           ),
         ),
         errorWidget: (context, url, error) => Container(
           width: 200,
           height: 200,
-          color: RippleColors.surfaceVariant,
+          color: SparrowColors.surfaceVariant,
           child: SvgPicture.asset(
             'assets/icons/photo_library.svg',
-            colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+            colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
           ),
         ),
       ),
@@ -423,80 +904,243 @@ class _ChatScreenState extends State<ChatScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: RippleColors.background,
+        color: SparrowColors.background,
         border: Border(
-          top: BorderSide(color: RippleColors.divider, width: 0.5),
+          top: BorderSide(color: SparrowColors.divider, width: 0.5),
         ),
       ),
       child: SafeArea(
         top: false,
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              icon: SvgPicture.asset(
-                'assets/icons/photo_library.svg',
-                width: 24,
-                height: 24,
-                colorFilter: ColorFilter.mode(RippleColors.textSecondary, BlendMode.srcIn),
+            // Typing indicator
+            if (_typingUsers.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ..._typingUsers.take(3).map((userId) {
+                      return Container(
+                        width: 7,
+                        height: 7,
+                        margin: const EdgeInsets.only(right: 2),
+                        decoration: BoxDecoration(
+                          color: SparrowColors.primary,
+                          shape: BoxShape.circle,
+                        ),
+                      );
+                    }),
+                    Text(
+                      _typingUsers.length > 3
+                          ? '${_typingUsers.length} people typing'
+                          : '${_typingUsers.map((u) => _getUserName(u)).take(2).join(', ')} typing...',
+                      style: TextStyle(
+                        color: SparrowColors.textTertiary,
+                        fontSize: 11,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              onPressed: () {
-                // TODO: Pick image
-              },
-            ),
-            IconButton(
-              icon: SvgPicture.asset(
-                'assets/icons/camera.svg',
-                width: 24,
-                height: 24,
-                colorFilter: ColorFilter.mode(RippleColors.textSecondary, BlendMode.srcIn),
-              ),
-              onPressed: () {
-                // TODO: Take photo
-              },
-            ),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+
+            // Reply / edit bar
+            if (_replyTarget != null || _editingMessageId != null)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: RippleColors.surfaceVariant,
-                  borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+                  color: SparrowColors.surfaceVariant,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: TextField(
-                  controller: _messageController,
-                  style: const TextStyle(color: RippleColors.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: 'Message...',
-                    hintStyle: TextStyle(color: RippleColors.textTertiary),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    if (_replyTarget != null) ...[
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: SparrowColors.primary.withValues(alpha: 0.2),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.reply, size: 16, color: SparrowColors.primary),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Replying',
+                              style: TextStyle(
+                                color: SparrowColors.textTertiary,
+                                fontSize: 11,
+                              ),
+                            ),
+                            Text(
+                              _replyTarget!['content'] as String? ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: SparrowColors.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => setState(() => _replyTarget = null),
+                        child: const Icon(Icons.close, size: 18, color: SparrowColors.textTertiary),
+                      ),
+                    ] else if (_editingMessageId != null) ...[
+                      Text(
+                        'Editing message',
+                        style: TextStyle(
+                          color: SparrowColors.textTertiary,
+                          fontSize: 11,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _editController,
+                          style: const TextStyle(color: SparrowColors.textPrimary),
+                          decoration: InputDecoration(
+                            hintText: 'Edit your message...',
+                            hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                          maxLines: 2,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _saveEdit(),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => setState(() => _editingMessageId = null),
+                        child: const Icon(Icons.close, size: 18, color: SparrowColors.textTertiary),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+
+            // Message input
+            Row(
+              children: [
+                IconButton(
+                  icon: SvgPicture.asset(
+                    'assets/icons/photo_library.svg',
+                    width: 24,
+                    height: 24,
+                    colorFilter: ColorFilter.mode(SparrowColors.textSecondary, BlendMode.srcIn),
                   ),
-                  maxLines: null,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _sendMessage(),
+                  onPressed: _editingMessageId == null ? () => _sendImage(ImageSource.gallery) : null,
                 ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              icon: SvgPicture.asset(
-                'assets/icons/send.svg',
-                width: 24,
-                height: 24,
-                colorFilter: ColorFilter.mode(
-                  _messageController.text.trim().isEmpty
-                      ? RippleColors.textTertiary
-                      : RippleColors.primary,
-                  BlendMode.srcIn,
+                IconButton(
+                  icon: SvgPicture.asset(
+                    'assets/icons/camera.svg',
+                    width: 24,
+                    height: 24,
+                    colorFilter: ColorFilter.mode(SparrowColors.textSecondary, BlendMode.srcIn),
+                  ),
+                  onPressed: _editingMessageId == null ? () => _sendImage(ImageSource.camera) : null,
                 ),
-              ),
-              onPressed: _messageController.text.trim().isEmpty || _isSending
-                  ? null
-                  : _sendMessage,
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: SparrowColors.surfaceVariant,
+                      borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
+                    ),
+                    child: TextField(
+                      controller: _messageController,
+                      onChanged: (_) {
+                        setState(() {});
+                        _sendTypingIndicator(true);
+                      },
+                      style: const TextStyle(color: SparrowColors.textPrimary),
+                      decoration: InputDecoration(
+                        hintText: _editingMessageId != null
+                            ? 'Edit message...'
+                            : 'Message...',
+                        hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      maxLines: null,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _editingMessageId != null ? _saveEdit() : _sendMessage(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: SvgPicture.asset(
+                    'assets/icons/send.svg',
+                    width: 24,
+                    height: 24,
+                    colorFilter: ColorFilter.mode(
+                      _messageController.text.trim().isEmpty || _isSending
+                          ? SparrowColors.textTertiary
+                          : SparrowColors.primary,
+                      BlendMode.srcIn,
+                    ),
+                  ),
+                  onPressed: (_messageController.text.trim().isEmpty || _isSending || _editingMessageId != null)
+                      ? null
+                      : _sendMessage,
+                ),
+              ],
             ),
           ],
         ),
       ),
     );
+  }
+
+  String _getUserName(String userId) {
+    // Try to find the username from the conversation participants or messages
+    final other = _otherParticipant;
+    if (other != null && other['id'] == userId) {
+      return other['username'] as String? ?? 'User';
+    }
+    return 'User';
+  }
+
+  Future<void> _sendTypingIndicator(bool isTyping) async {
+    await SupabaseService().setTyping(widget.conversationId, isTyping);
+  }
+
+  Future<void> _saveEdit() async {
+    if (_editingMessageId == null) return;
+    final newContent = _editController.text.trim();
+    if (newContent.isEmpty) return;
+
+    try {
+      await SupabaseService().editMessage(_editingMessageId!, newContent);
+      if (mounted) {
+        setState(() {
+          _editingMessageId = null;
+        });
+        _editController.clear();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to edit message'),
+            backgroundColor: SparrowColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 
   String _formatTime(String timestamp) {
@@ -526,20 +1170,20 @@ class _ChatScreenState extends State<ChatScreen> {
             'assets/icons/chat.svg',
             width: 64,
             height: 64,
-            colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+            colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
           ),
           const SizedBox(height: 16),
           Text(
             'No messages yet',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: RippleColors.textSecondary,
+              color: SparrowColors.textSecondary,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             'Start the conversation!',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: RippleColors.textTertiary,
+              color: SparrowColors.textTertiary,
             ),
           ),
         ],

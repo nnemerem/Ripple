@@ -1,0 +1,416 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:timeago/timeago.dart' as timeago;
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
+
+/// Notifications screen — lists the signed-in user's activity
+/// (flutters, follows, mentions, comments) from the notifications table.
+class NotificationsScreen extends StatefulWidget {
+  const NotificationsScreen({super.key});
+
+  @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  List<Map<String, dynamic>> _notifications = [];
+  bool _isLoading = true;
+  bool _isMarkingRead = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotifications();
+  }
+
+  Future<void> _loadNotifications({bool markRead = false}) async {
+    try {
+      final userId = SupabaseService().currentUser?.id;
+      if (userId == null) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
+
+      final response = await SupabaseService().client
+          .from(SparrowConstants.tableNotifications)
+          .select()
+          .eq('user_id', userId)
+          .order('created_at', ascending: false)
+          .limit(50);
+
+      if (mounted) {
+        setState(() {
+          _notifications = List<Map<String, dynamic>>.from(response);
+          _isLoading = false;
+        });
+      }
+
+      if (markRead) {
+        await _markAllRead();
+      }
+    } catch (e) {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _markAllRead() async {
+    if (_isMarkingRead) return;
+    final userId = SupabaseService().currentUser?.id;
+    if (userId == null) return;
+
+    _isMarkingRead = true;
+    try {
+      await SupabaseService().client
+          .from(SparrowConstants.tableNotifications)
+          .update({'is_read': true})
+          .eq('user_id', userId)
+          .eq('is_read', false);
+      if (mounted) {
+        setState(() {
+          for (final n in _notifications) {
+            n['is_read'] = true;
+          }
+        });
+      }
+    } catch (e) {
+      // Best effort — the list is still shown
+    } finally {
+      _isMarkingRead = false;
+    }
+  }
+
+  int get _unreadCount =>
+      _notifications.where((n) => n['is_read'] != true).length;
+
+  /// Navigate to the content this notification refers to.
+  void _openNotification(Map<String, dynamic> notification) {
+    final type = notification['type'] as String?;
+    final data = notification['data'] is Map
+        ? Map<String, dynamic>.from(notification['data'] as Map)
+        : <String, dynamic>{};
+
+    // Best-effort single-row read update (instant + reload-safe)
+    final userId = SupabaseService().currentUser?.id;
+    final id = notification['id'] as String?;
+    if (userId != null && id != null && notification['is_read'] != true) {
+      _markOneRead(id, userId);
+    }
+
+    if (type == 'post_like' || type == 'post_comment') {
+      final chirpId = data['post_id'] as String?;
+      if (chirpId != null && chirpId.isNotEmpty) {
+        context.go('${SparrowConstants.routeFeed}/chirp/$chirpId');
+        return;
+      }
+    } else if (type == 'reel_like' || type == 'reel_comment') {
+      final reelId = data['reel_id'] as String?;
+      if (reelId != null && reelId.isNotEmpty) {
+        context.go('${SparrowConstants.routeReels}/reel/$reelId');
+        return;
+      }
+    } else if (type == 'follow' || type == 'mention' || type == 'tag') {
+      final username = data['target_username'] as String?;
+      if (username != null && username.isNotEmpty) {
+        context.go('/user/$username');
+        return;
+      }
+      final actorId = data['actor_id'] as String?;
+      if (actorId != null && actorId.isNotEmpty) {
+        _goToActorProfile(actorId);
+        return;
+      }
+    }
+
+    // Fallback: no destination — just leave (notification already marked read)
+  }
+
+  Future<void> _markOneRead(String id, String userId) async {
+    try {
+      await SupabaseService()
+          .client
+          .from(SparrowConstants.tableNotifications)
+          .update({'is_read': true})
+          .eq('id', id)
+          .eq('user_id', userId);
+      _refreshNotificationReadState(id);
+    } catch (_) {
+      // Best effort
+    }
+  }
+
+  void _refreshNotificationReadState(String id) {
+    if (!mounted) return;
+    setState(() {
+      for (final n in _notifications) {
+        if (n['id'] == id) n['is_read'] = true;
+      }
+    });
+  }
+
+  Future<void> _goToActorProfile(String actorId) async {
+    try {
+      final profile = await SupabaseService().getProfile(actorId);
+      final username = profile?['username'] as String?;
+      if (mounted && username != null && username.isNotEmpty) {
+        context.go('/user/$username');
+      }
+    } catch (_) {
+      // Best effort
+    }
+  }
+
+  Future<void> _onRefresh() async {
+    await _loadNotifications(markRead: true);
+  }
+
+  @override
+  void dispose() {
+    // Mark unread notifications as read once the screen closes so the
+    // app stays honest (no fake badges after viewing).
+    _markAllRead();
+    super.dispose();
+  }
+
+  String _iconFor(String? type) {
+    switch (type) {
+      case 'flutter':
+      case 'post_like':
+      case 'reel_like':
+        return 'assets/icons/heart_filled.svg';
+      case 'follow':
+        return 'assets/icons/person_add.svg';
+      case 'comment':
+      case 'post_comment':
+      case 'reel_comment':
+        return 'assets/icons/comment.svg';
+      case 'mention':
+      case 'tag':
+        return 'assets/icons/tag.svg';
+      case 'share':
+        return 'assets/icons/send.svg';
+      default:
+        return 'assets/icons/notification.svg';
+    }
+  }
+
+  Color _colorFor(String? type) {
+    switch (type) {
+      case 'flutter':
+      case 'post_like':
+      case 'reel_like':
+        return SparrowColors.rose;
+      case 'follow':
+        return SparrowColors.primary;
+      case 'comment':
+      case 'post_comment':
+      case 'reel_comment':
+        return SparrowColors.tertiary;
+      case 'mention':
+      case 'tag':
+        return SparrowColors.quaternary;
+      default:
+        return SparrowColors.secondary;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: SparrowColors.background,
+      appBar: AppBar(
+        title: const Text(
+          'Notifications',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        actions: [
+          if (_unreadCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: SparrowColors.primary.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
+                  ),
+                  child: Text(
+                    '$_unreadCount unread',
+                    style: TextStyle(
+                      color: SparrowColors.primary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          IconButton(
+            icon: const Icon(Icons.done_all_outlined),
+            tooltip: 'Mark all as read',
+            onPressed: _isLoading ? null : _markAllRead,
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _onRefresh,
+        color: SparrowColors.primary,
+        backgroundColor: SparrowColors.surface,
+        child: _isLoading
+            ? const Center(
+                child: CircularProgressIndicator(color: SparrowColors.primary),
+              )
+            : _notifications.isEmpty
+                ? _buildEmptyState()
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    itemCount: _notifications.length,
+                    itemBuilder: (context, index) =>
+                        _buildNotificationTile(_notifications[index]),
+                  ),
+      ),
+    );
+  }
+
+  Widget _buildNotificationTile(Map<String, dynamic> notification) {
+    final type = notification['type'] as String?;
+    final title = notification['title'] as String?;
+    final body = notification['body'] as String?;
+    final isRead = notification['is_read'] == true;
+    final createdAt = notification['created_at'] as String?;
+
+    return GestureDetector(
+      onTap: () => _openNotification(notification),
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: isRead ? SparrowColors.surface : SparrowColors.surfaceVariant,
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+          border: Border.all(
+            color: SparrowColors.divider,
+            width: 0.5,
+          ),
+        ),
+        child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: _colorFor(type).withValues(alpha: 0.15),
+              shape: BoxShape.circle,
+            ),
+            child: SvgPicture.asset(
+              _iconFor(type),
+              width: 20,
+              height: 20,
+              colorFilter: ColorFilter.mode(_colorFor(type), BlendMode.srcIn),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (title != null && title.isNotEmpty)
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: isRead ? SparrowColors.textSecondary : SparrowColors.textPrimary,
+                        ),
+                  ),
+                if (body != null && body.isNotEmpty)
+                  Padding(
+                    padding: EdgeInsets.only(top: title != null && title.isNotEmpty ? 2 : 0),
+                    child: Text(
+                      body,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: SparrowColors.textSecondary,
+                          ),
+                    ),
+                  ),
+                if (createdAt != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      timeago.format(DateTime.tryParse(createdAt) ?? DateTime.now()),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: SparrowColors.textTertiary,
+                            fontSize: 11,
+                          ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (!isRead)
+            Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(
+                color: SparrowColors.primary,
+                shape: BoxShape.circle,
+              ),
+            ),
+        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                color: SparrowColors.surfaceVariant,
+                shape: BoxShape.circle,
+              ),
+              child: SvgPicture.asset(
+                'assets/icons/notification.svg',
+                width: 42,
+                height: 42,
+                colorFilter: ColorFilter.mode(
+                  SparrowColors.textTertiary,
+                  BlendMode.srcIn,
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'No notifications yet',
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    color: SparrowColors.textPrimary,
+                  ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'When people flutter, follow, or mention you,\nthey\'ll show up here.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: SparrowColors.textSecondary,
+                  ),
+            ),
+            const SizedBox(height: 24),
+            OutlinedButton.icon(
+              onPressed: () => context.go(SparrowConstants.routeFeed),
+              icon: const Icon(Icons.home_outlined, size: 18),
+              label: const Text('Back to feed'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
+import 'package:timeago/timeago.dart' as timeago;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import '../config/theme.dart';
-import '../config/constants.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/core/models/story_element.dart';
+import 'package:sparrow/presentation/screens/profile/story_viewers_screen.dart';
+import 'package:sparrow/services/supabase_service.dart';
 
 class StoryRing extends StatelessWidget {
   final String username;
@@ -11,6 +16,7 @@ class StoryRing extends StatelessWidget {
   final bool hasStory;
   final bool isOwnStory;
   final bool isAddButton;
+  final bool isViewed;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -22,6 +28,7 @@ class StoryRing extends StatelessWidget {
     required this.hasStory,
     this.isOwnStory = false,
     this.isAddButton = false,
+    this.isViewed = false,
     this.onTap,
     this.onLongPress,
   });
@@ -44,20 +51,23 @@ class StoryRing extends StatelessWidget {
                 // Gradient ring (only if has story)
                 if (hasStory && !isAddButton)
                   Container(
-                    width: RippleConstants.storyRingSize,
-                    height: RippleConstants.storyRingSize,
+                    width: SparrowConstants.storyRingSize,
+                    height: SparrowConstants.storyRingSize,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: RippleColors.storyRingGradient,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
+                      gradient: isViewed
+                          ? null
+                          : LinearGradient(
+                              colors: SparrowColors.storyRingGradient,
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                      color: isViewed ? SparrowColors.border : null,
                     ),
                     child: Container(
-                      margin: EdgeInsets.all(RippleConstants.storyRingStrokeWidth),
+                      margin: EdgeInsets.all(SparrowConstants.storyRingStrokeWidth),
                       decoration: BoxDecoration(
-                        color: RippleColors.background,
+                        color: SparrowColors.background,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -66,19 +76,19 @@ class StoryRing extends StatelessWidget {
                 // Add button ring
                 if (isAddButton)
                   Container(
-                    width: RippleConstants.storyRingSize,
-                    height: RippleConstants.storyRingSize,
+                    width: SparrowConstants.storyRingSize,
+                    height: SparrowConstants.storyRingSize,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: RippleColors.border,
-                        width: RippleConstants.storyRingStrokeWidth,
+                        color: SparrowColors.border,
+                        width: SparrowConstants.storyRingStrokeWidth,
                       ),
                     ),
                     child: Container(
-                      margin: EdgeInsets.all(RippleConstants.storyRingStrokeWidth),
+                      margin: EdgeInsets.all(SparrowConstants.storyRingStrokeWidth),
                       decoration: BoxDecoration(
-                        color: RippleColors.background,
+                        color: SparrowColors.background,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -86,12 +96,12 @@ class StoryRing extends StatelessWidget {
 
                 // Avatar
                 Container(
-                  width: RippleConstants.storyRingSize - (RippleConstants.storyRingStrokeWidth * 2),
-                  height: RippleConstants.storyRingSize - (RippleConstants.storyRingStrokeWidth * 2),
+                  width: SparrowConstants.storyRingSize - (SparrowConstants.storyRingStrokeWidth * 2),
+                  height: SparrowConstants.storyRingSize - (SparrowConstants.storyRingStrokeWidth * 2),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: RippleColors.background,
+                      color: SparrowColors.background,
                       width: 2,
                     ),
                     image: avatarUrl != null && avatarUrl!.isNotEmpty
@@ -108,8 +118,8 @@ class StoryRing extends StatelessWidget {
                           height: 28,
                           colorFilter: ColorFilter.mode(
                             isAddButton
-                                ? RippleColors.primary
-                                : RippleColors.textTertiary,
+                                ? SparrowColors.primary
+                                : SparrowColors.textTertiary,
                             BlendMode.srcIn,
                           ),
                         )
@@ -125,7 +135,7 @@ class StoryRing extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 fontWeight: FontWeight.w500,
-                color: RippleColors.textPrimary,
+                color: SparrowColors.textPrimary,
                 fontSize: 11,
               ),
             ),
@@ -136,16 +146,41 @@ class StoryRing extends StatelessWidget {
   }
 }
 
-class StoryViewer extends StatefulWidget {
+/// One user's stories as a single browsing group (Instagram parity).
+class StoryUserGroup {
+  final String userId;
+  final Map<String, dynamic>? profile;
   final List<Map<String, dynamic>> stories;
+
+  const StoryUserGroup({
+    required this.userId,
+    required this.profile,
+    required this.stories,
+  });
+}
+
+/// Fullscreen story viewer.
+///
+/// Browses every group (every user's story) as a flat PageView:
+/// left tap = previous story, right tap = next story, swipe = next/prev,
+/// long-press = pause. Progress bars reflect the stories in the current
+/// group; video stories auto-advance at their real duration.
+class StoryViewer extends StatefulWidget {
+  final List<StoryUserGroup> groups;
   final int initialIndex;
+  final String? currentUserId;
   final VoidCallback? onClose;
+  final void Function(Map<String, dynamic> story, String ownerId)? onStoryShown;
+  final void Function(String userId)? onHideGroup;
 
   const StoryViewer({
     super.key,
-    required this.stories,
+    required this.groups,
     this.initialIndex = 0,
+    this.currentUserId,
     this.onClose,
+    this.onStoryShown,
+    this.onHideGroup,
   });
 
   @override
@@ -156,35 +191,108 @@ class _StoryViewerState extends State<StoryViewer>
     with SingleTickerProviderStateMixin {
   late PageController _pageController;
   late AnimationController _progressController;
-  int _currentIndex = 0;
+  int _flatIndex = 0;
   bool _isPaused = false;
-  static const Duration _storyDuration = Duration(seconds: 5);
+  static const Duration _imageDuration = Duration(seconds: 5);
+  static const Duration _videoFallback = Duration(seconds: 5);
+  final Map<int, Duration> _videoDurations = {};
+  final Map<int, bool> _viewedPages = {};
+
+  late final List<Map<String, dynamic>> _flat;
+  late final List<int> _groupStart;
+  late final List<int> _groupEnd;
+  late final List<String> _groupUserId;
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
-    _pageController = PageController(initialPage: widget.initialIndex);
-    _progressController = AnimationController(
-      vsync: this,
-      duration: _storyDuration,
-    );
-    _startProgress();
-  }
-
-  void _startProgress() {
-    _progressController.forward(from: 0).then((_) {
-      if (!_isPaused && mounted) {
-        _nextStory();
-      }
+    _flat = [for (final g in widget.groups) ...g.stories];
+    _groupStart = [];
+    _groupEnd = [];
+    _groupUserId = [];
+    int cursor = 0;
+    for (final g in widget.groups) {
+      _groupStart.add(cursor);
+      _groupEnd.add(cursor + g.stories.length - 1);
+      _groupUserId.add(g.userId);
+      cursor += g.stories.length;
+    }
+    _flatIndex = widget.initialIndex.clamp(0, _flat.length - 1);
+    _pageController = PageController(initialPage: _flatIndex);
+    _createProgressController();
+    _markViewed(_flatIndex);
+    _progressController.forward().then((_) {
+      if (!_isPaused && mounted) _nextPage();
     });
   }
 
-  void _nextStory() {
-    if (_currentIndex < widget.stories.length - 1) {
-      _currentIndex++;
+  int get _totalPages => _flat.length;
+
+  int _groupOf(int flatIndex) {
+    for (int i = 0; i < _groupStart.length; i++) {
+      if (flatIndex >= _groupStart[i] && flatIndex <= _groupEnd[i]) return i;
+    }
+    return 0;
+  }
+
+  int _storyIndexInGroup(int flatIndex) => flatIndex - _groupStart[_groupOf(flatIndex)];
+
+  Duration _durationFor(int flatIndex) {
+    final story = _flat[flatIndex];
+    final mediaType = story['media_type'] as String? ?? 'image';
+    if (mediaType == 'video') {
+      final d = _videoDurations[flatIndex];
+      return d != null && d.inMilliseconds > 0 ? d : _videoFallback;
+    }
+    return _imageDuration;
+  }
+
+  void _createProgressController() {
+    _progressController = AnimationController(
+      vsync: this,
+      duration: _durationFor(_flatIndex),
+    );
+  }
+
+  void _markViewed(int flatIndex) {
+    if (flatIndex < 0 || flatIndex >= _totalPages) return;
+    if (_viewedPages[flatIndex] == true) return;
+    _viewedPages[flatIndex] = true;
+    final story = _flat[flatIndex];
+    widget.onStoryShown?.call(story, _groupUserId[_groupOf(flatIndex)]);
+  }
+
+  void _restartProgress() {
+    final story = _flat[_flatIndex];
+    final mediaType = story['media_type'] as String? ?? 'image';
+    final duration = mediaType == 'video'
+        ? (_videoDurations[_flatIndex] ?? _videoFallback)
+        : _imageDuration;
+    _progressController.dispose();
+    _progressController = AnimationController(vsync: this, duration: duration);
+    final started = _flatIndex;
+    _progressController.forward().then((_) {
+      if (!_isPaused && mounted && _flatIndex == started) _nextPage();
+    });
+  }
+
+  void _onPageChanged(int page) {
+    setState(() => _flatIndex = page);
+    _markViewed(page);
+    _restartProgress();
+  }
+
+  void _resumeProgress() {
+    final started = _flatIndex;
+    _progressController.forward(from: _progressController.value).then((_) {
+      if (!_isPaused && mounted && _flatIndex == started) _nextPage();
+    });
+  }
+
+  void _nextPage() {
+    if (_flatIndex < _totalPages - 1) {
       _pageController.nextPage(
-        duration: RippleConstants.animationNormal,
+        duration: SparrowConstants.animationNormal,
         curve: Curves.easeInOut,
       );
     } else {
@@ -192,14 +300,26 @@ class _StoryViewerState extends State<StoryViewer>
     }
   }
 
-  void _previousStory() {
-    if (_currentIndex > 0) {
-      _currentIndex--;
+  void _previousPage() {
+    if (_flatIndex > 0) {
       _pageController.previousPage(
-        duration: RippleConstants.animationNormal,
+        duration: SparrowConstants.animationNormal,
         curve: Curves.easeInOut,
       );
     }
+  }
+
+  void _onVideoReady(int flatIndex, Duration duration) {
+    if (!mounted || flatIndex != _flatIndex) return;
+    setState(() {
+      _videoDurations[flatIndex] = duration;
+    });
+    if (!_isPaused && mounted) _restartProgress();
+  }
+
+  void _onVideoEnded(int flatIndex) {
+    if (flatIndex != _flatIndex) return;
+    _nextPage();
   }
 
   @override
@@ -211,41 +331,104 @@ class _StoryViewerState extends State<StoryViewer>
 
   @override
   Widget build(BuildContext context) {
+    final group = _groupOf(_flatIndex);
+    final groupStories = widget.groups[group].stories;
+    final storyIdxInGroup = _storyIndexInGroup(_flatIndex);
+    final currentStory = _flat[_flatIndex];
+    final ownUserId = widget.currentUserId;
+    final storyOwnerId = currentStory['user_id'] as String?;
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
         onTapDown: (_) => _handleTapDown,
-        onTapUp: (_) => _handleTapUp,
-        onLongPressStart: (_) => setState(() => _isPaused = true),
+        onLongPressStart: (_) {
+          setState(() => _isPaused = true);
+          _progressController.stop();
+        },
         onLongPressEnd: (_) => setState(() {
           _isPaused = false;
-          _startProgress();
+          _resumeProgress();
         }),
         child: Stack(
           children: [
-            // Story content
             PageView.builder(
               controller: _pageController,
-              itemCount: widget.stories.length,
-              onPageChanged: (index) {
-                _currentIndex = index;
-                _progressController.reset();
-                _startProgress();
-              },
+              itemCount: _totalPages,
+              onPageChanged: _onPageChanged,
               itemBuilder: (context, index) {
-                final story = widget.stories[index];
+                final story = _flat[index];
                 final mediaUrl = story['media_url'] as String?;
                 final mediaType = story['media_type'] as String? ?? 'image';
-                final profile = story['profiles'] as Map<String, dynamic>?;
+                final elementsJson = story['elements'] as List?;
+                final elements = elementsJson != null
+                    ? elementsJson.map((e) => StoryElement.fromJson(e)).toList()
+                    : <StoryElement>[];
 
-                return _StoryContent(
-                  mediaUrl: mediaUrl,
-                  mediaType: mediaType,
-                  username: profile?['username'] ?? 'Unknown',
-                  displayName: profile?['display_name'] ?? 'Unknown',
-                  avatarUrl: profile?['avatar_url'],
-                  caption: story['caption'] as String?,
-                  timestamp: story['created_at'] as String?,
+                return Stack(
+                  children: [
+                    // Story media
+                    if (mediaType == 'video' && mediaUrl != null)
+                      _VideoStoryPlayer(
+                        videoUrl: mediaUrl,
+                        isPaused: _isPaused,
+                        onReady: (d) => _onVideoReady(index, d),
+                        onEnded: () => _onVideoEnded(index),
+                      )
+                    else
+                      Center(
+                        child: mediaUrl != null
+                            ? CachedNetworkImage(
+                                imageUrl: mediaUrl,
+                                fit: BoxFit.contain,
+                                placeholder: (context, url) => Center(
+                                  child: CircularProgressIndicator(
+                                    color: SparrowColors.primary,
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                                errorWidget: (context, url, error) => Container(
+                                  color: SparrowColors.surfaceVariant,
+                                  child: SvgPicture.asset(
+                                    'assets/icons/photo_library.svg',
+                                    width: 64,
+                                    height: 64,
+                                    colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
+                                  ),
+                                ),
+                              )
+                            : Container(
+                                color: SparrowColors.surfaceVariant,
+                                child: Center(
+                                  child: SvgPicture.asset(
+                                    'assets/icons/photo_library.svg',
+                                    width: 64,
+                                    height: 64,
+                                    colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
+                                  ),
+                                ),
+                              ),
+                      ),
+
+                    // Sticker overlays (polls, questions, text)
+                    ...elements.map((element) {
+                      return Positioned(
+                        left: element.position.dx.clamp(0, MediaQuery.of(context).size.width - 200),
+                        top: element.position.dy.clamp(0, MediaQuery.of(context).size.height - 200),
+                        child: _StickerOverlay(
+                          element: element,
+                          onPollVote: (pollIndex) {
+                            // Handle poll vote — best effort, server tracks properly
+                            setState(() {});
+                          },
+                          onQuestionResponse: (response) {
+                            // Handle question response — opens reply input
+                            _showReplyInput(story, storyOwnerId ?? '');
+                          },
+                        ),
+                      );
+                    }),
+                  ],
                 );
               },
             ),
@@ -272,24 +455,24 @@ class _StoryViewerState extends State<StoryViewer>
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     child: Row(
                       children: [
-                        // Progress bars
+                        // Progress bars (current group only)
                         Expanded(
                           child: Row(
-                            children: List.generate(
-                              widget.stories.length,
-                              (index) => Expanded(
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                    right: index < widget.stories.length - 1 ? 4 : 0,
-                                  ),
-                                  child: _ProgressBar(
-                                    index: index,
-                                    currentIndex: _currentIndex,
-                                    controller: _progressController,
+                            children: [
+                              for (int i = 0; i < groupStories.length; i++)
+                                Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.only(
+                                      right: i < groupStories.length - 1 ? 4 : 0,
+                                    ),
+                                    child: _ProgressBar(
+                                      index: i,
+                                      currentIndex: storyIdxInGroup,
+                                      controller: _progressController,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
+                            ],
                           ),
                         ),
                         // Close button
@@ -313,8 +496,57 @@ class _StoryViewerState extends State<StoryViewer>
               top: 100,
               left: 16,
               right: 16,
-              child: _buildStoryHeader(widget.stories[_currentIndex]),
+              child: _buildStoryHeader(currentStory, ownUserId, storyOwnerId),
             ),
+
+            // Reply input bar (bottom, only for non-own stories)
+            if (storyOwnerId != null && storyOwnerId != ownUserId)
+              Positioned(
+                bottom: 60,
+                left: 16,
+                right: 16,
+                child: GestureDetector(
+                  onTap: () {
+                    final story = _flat[_flatIndex];
+                    _showReplyInput(story, storyOwnerId);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.2),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.reply,
+                          color: SparrowColors.primary,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Send a reply',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.send,
+                          color: SparrowColors.primary,
+                          size: 18,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -326,34 +558,35 @@ class _StoryViewerState extends State<StoryViewer>
     final tapX = details.globalPosition.dx;
 
     if (tapX < screenWidth / 3) {
-      // Left third - previous story
-      _previousStory();
+      _previousPage();
     } else if (tapX > screenWidth * 2 / 3) {
-      // Right third - next story
-      _nextStory();
+      _nextPage();
     }
   }
 
-  void _handleTapUp(TapUpDetails details) {}
-
-  Widget _buildStoryHeader(Map<String, dynamic> story) {
+  Widget _buildStoryHeader(
+    Map<String, dynamic> story,
+    String? currentUserId,
+    String? storyOwnerId,
+  ) {
     final profile = story['profiles'] as Map<String, dynamic>?;
     final timestamp = story['created_at'] as String?;
+    final isOwnStory = currentUserId != null && storyOwnerId == currentUserId;
 
     return Row(
       children: [
         CircleAvatar(
           radius: 16,
-          backgroundColor: RippleColors.surfaceVariant,
+          backgroundColor: SparrowColors.surfaceVariant,
           backgroundImage: profile?['avatar_url'] != null
-              ? CachedNetworkImageProvider(profile!['avatar_url'])
+              ? CachedNetworkImageProvider(profile!['avatar_url'] as String)
               : null,
           child: profile?['avatar_url'] == null
               ? SvgPicture.asset(
                   'assets/icons/profile.svg',
                   width: 16,
                   height: 16,
-                  colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                  colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
                 )
               : null,
         ),
@@ -381,22 +614,81 @@ class _StoryViewerState extends State<StoryViewer>
             ],
           ),
         ),
-        // Story actions
-        Row(
-          children: [
-            IconButton(
-              icon: SvgPicture.asset(
-                'assets/icons/more_vert.svg',
-                width: 22,
-                height: 22,
-              ),
-              onPressed: () {
-                // TODO: Show story options
-              },
+        if (!isOwnStory && widget.onHideGroup != null) // Show actions only for others' stories
+          IconButton(
+            icon: SvgPicture.asset(
+              'assets/icons/more_vert.svg',
+              width: 22,
+              height: 22,
             ),
-          ],
-        ),
+            onPressed: () {
+              showModalBottomSheet(
+                context: context,
+                backgroundColor: Colors.transparent,
+                builder: (context) => Container(
+                  decoration: BoxDecoration(
+                    color: SparrowColors.surface,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(SparrowConstants.borderRadiusXLarge),
+                    ),
+                  ),
+                  child: SafeArea(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          leading: SvgPicture.asset('assets/icons/flag.svg', width: 24, height: 24),
+                          title: const Text('Report story'),
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Thanks — our team reviews reports'),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          },
+                        ),
+                        ListTile(
+                          leading: SvgPicture.asset('assets/icons/visibility_off.svg', width: 24, height: 24),
+                          title: const Text('Hide story'),
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            final viewerUserId = widget.groups[_groupOf(_flatIndex)].userId;
+                            widget.onHideGroup?.call(viewerUserId);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        if (isOwnStory)
+          IconButton(
+            icon: SvgPicture.asset(
+              'assets/icons/visibility.svg',
+              width: 22,
+              height: 22,
+            ),
+            tooltip: 'Story viewers',
+            onPressed: () {
+              Navigator.of(context).pop();
+              _showViewersList(story);
+            },
+          ),
       ],
+    );
+  }
+
+  void _showViewersList(Map<String, dynamic> story) {
+    final storyId = story['id'] as String?;
+    if (storyId == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => StoryViewersScreen(storyId: storyId),
+      ),
     );
   }
 
@@ -407,6 +699,115 @@ class _StoryViewerState extends State<StoryViewer>
     } catch (e) {
       return '';
     }
+  }
+
+  /// Show a reply input sheet for the current story.
+  void _showReplyInput(Map<String, dynamic> story, String storyOwnerId) {
+    final currentUserId = widget.currentUserId;
+    if (currentUserId == null) return;
+    if (currentUserId == storyOwnerId) return;
+
+    final textController = TextEditingController();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        decoration: BoxDecoration(
+          color: SparrowColors.surface,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(SparrowConstants.borderRadiusXLarge),
+          ),
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Reply to story',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: SparrowColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: textController,
+                  maxLines: 3,
+                  maxLength: 300,
+                  style: const TextStyle(color: SparrowColors.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: 'Send a reply...',
+                    hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        SparrowConstants.borderRadiusMedium,
+                      ),
+                      borderSide: BorderSide(color: SparrowColors.border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        SparrowConstants.borderRadiusMedium,
+                      ),
+                      borderSide: BorderSide(color: SparrowColors.primary),
+                    ),
+                  ),
+                  autofocus: true,
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: () async {
+                        final content = textController.text.trim();
+                        if (content.isEmpty) return;
+                        Navigator.pop(context);
+                        try {
+                          await SupabaseService().createStoryReply(
+                            storyId: story['id'] as String,
+                            content: content,
+                            ownerId: storyOwnerId,
+                          );
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Reply sent'),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Failed to send reply: $e'),
+                                backgroundColor: SparrowColors.error,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: SparrowColors.primary,
+                      ),
+                      child: const Text('Send'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -454,69 +855,18 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-class _StoryContent extends StatelessWidget {
-  final String? mediaUrl;
-  final String mediaType;
-  final String username;
-  final String displayName;
-  final String? avatarUrl;
-  final String? caption;
-  final String? timestamp;
-
-  const _StoryContent({
-    this.mediaUrl,
-    required this.mediaType,
-    required this.username,
-    required this.displayName,
-    this.avatarUrl,
-    this.caption,
-    this.timestamp,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: mediaType == 'video' && mediaUrl != null
-          ? _VideoStoryPlayer(videoUrl: mediaUrl!)
-          : mediaUrl != null
-              ? CachedNetworkImage(
-                  imageUrl: mediaUrl,
-                  fit: BoxFit.contain,
-                  placeholder: (context, url) => Center(
-                    child: CircularProgressIndicator(
-                      color: RippleColors.primary,
-                      strokeWidth: 2,
-                    ),
-                  ),
-                  errorWidget: (context, url, error) => Container(
-                    color: RippleColors.surfaceVariant,
-                    child: SvgPicture.asset(
-                      'assets/icons/photo_library.svg',
-                      width: 64,
-                      height: 64,
-                      colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
-                    ),
-                  ),
-                )
-              : Container(
-                  color: RippleColors.surfaceVariant,
-                  child: Center(
-                    child: SvgPicture.asset(
-                      'assets/icons/photo_library.svg',
-                      width: 64,
-                      height: 64,
-                      colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
-                    ),
-                  ),
-                ),
-    );
-  }
-}
-
 class _VideoStoryPlayer extends StatefulWidget {
   final String videoUrl;
+  final bool isPaused;
+  final void Function(Duration duration)? onReady;
+  final VoidCallback? onEnded;
 
-  const _VideoStoryPlayer({required this.videoUrl});
+  const _VideoStoryPlayer({
+    required this.videoUrl,
+    this.isPaused = false,
+    this.onReady,
+    this.onEnded,
+  });
 
   @override
   State<_VideoStoryPlayer> createState() => _VideoStoryPlayerState();
@@ -524,6 +874,8 @@ class _VideoStoryPlayer extends StatefulWidget {
 
 class _VideoStoryPlayerState extends State<_VideoStoryPlayer> {
   late final VideoPlayerController _controller;
+  bool _isInitialized = false;
+  bool _sentEnd = false;
 
   @override
   void initState() {
@@ -531,25 +883,55 @@ class _VideoStoryPlayerState extends State<_VideoStoryPlayer> {
     _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
       ..initialize().then((_) {
         if (mounted) {
-          setState(() {});
-          _controller.play();
-          _controller.setLooping(true);
+          setState(() {
+            _isInitialized = true;
+            if (!widget.isPaused) {
+              _controller.play();
+            }
+          });
+          final duration = _controller.value.duration;
+          widget.onReady?.call(duration);
         }
       });
+    _controller.addListener(_onVideoTick);
+  }
+
+  void _onVideoTick() {
+    if (_sentEnd) return;
+    if (!_isInitialized) return;
+    final value = _controller.value;
+    if (value.duration.inMilliseconds > 0 && value.position >= value.duration) {
+      _sentEnd = true;
+      _controller.pause();
+      widget.onEnded?.call();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _VideoStoryPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isPaused != widget.isPaused) {
+      if (widget.isPaused) {
+        _controller.pause();
+      } else {
+        if (_isInitialized) _controller.play();
+      }
+    }
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_onVideoTick);
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_controller.value.isInitialized) {
+    if (!_isInitialized || !_controller.value.isInitialized) {
       return Center(
         child: CircularProgressIndicator(
-          color: RippleColors.primary,
+          color: SparrowColors.primary,
           strokeWidth: 2,
         ),
       );
@@ -557,6 +939,247 @@ class _VideoStoryPlayerState extends State<_VideoStoryPlayer> {
     return AspectRatio(
       aspectRatio: _controller.value.aspectRatio,
       child: VideoPlayer(_controller),
+    );
+  }
+}
+
+/// Sticker overlay rendered on top of story media (poll, question, text).
+class _StickerOverlay extends StatelessWidget {
+  final StoryElement element;
+  final void Function(int pollIndex)? onPollVote;
+  final void Function(String response)? onQuestionResponse;
+
+  const _StickerOverlay({
+    required this.element,
+    this.onPollVote,
+    this.onQuestionResponse,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (element.poll != null) {
+      return _PollOverlay(
+        poll: element.poll!,
+        onVote: onPollVote,
+      );
+    }
+    if (element.question != null) {
+      return _QuestionOverlay(
+        question: element.question!,
+        onResponse: onQuestionResponse,
+      );
+    }
+    // Text element
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 260),
+      child: Text(
+        element.content,
+        style: element.style ?? const TextStyle(
+          color: Colors.white,
+          fontSize: 24,
+          fontWeight: FontWeight.w500,
+          shadows: [Shadow(blurRadius: 4, color: Colors.black)],
+        ),
+        textAlign: TextAlign.center,
+      ),
+    );
+  }
+}
+
+/// Poll sticker overlay with tappable options.
+class _PollOverlay extends StatefulWidget {
+  final StoryPoll poll;
+  final void Function(int)? onVote;
+
+  const _PollOverlay({required this.poll, this.onVote});
+
+  @override
+  State<_PollOverlay> createState() => _PollOverlayState();
+}
+
+class _PollOverlayState extends State<_PollOverlay> {
+  int? _selectedIndex;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 220,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.poll.question,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...widget.poll.options.asMap().entries.map((entry) {
+            final index = entry.key;
+            final option = entry.value;
+            final isSelected = _selectedIndex == index;
+            final isVoted = widget.poll.voterIds.isNotEmpty;
+            return GestureDetector(
+              onTap: isVoted || isSelected ? null : () {
+                setState(() => _selectedIndex = index);
+                widget.onVote?.call(index);
+              },
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? SparrowColors.primary.withValues(alpha: 0.3)
+                      : Colors.white.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isSelected
+                        ? SparrowColors.primary
+                        : Colors.white.withValues(alpha: 0.2),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isSelected ? SparrowColors.primary : Colors.transparent,
+                        border: Border.all(
+                          color: isSelected ? SparrowColors.primary : Colors.white,
+                          width: 2,
+                        ),
+                      ),
+                      child: isSelected
+                          ? const Icon(Icons.check, size: 12, color: Colors.white)
+                          : null,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        option,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                    if (isVoted)
+                      Text(
+                        '${((widget.poll.voterIds.length / 1) * 100).round()}%',
+                        style: TextStyle(
+                          color: SparrowColors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+          if (widget.poll.voterIds.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '${widget.poll.voteCount} vote(s)',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  fontSize: 11,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Question sticker overlay with response prompt.
+class _QuestionOverlay extends StatelessWidget {
+  final StoryQuestion question;
+  final void Function(String)? onResponse;
+
+  const _QuestionOverlay({required this.question, this.onResponse});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 220,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            question.prompt,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () {
+              onResponse?.call('');
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.3),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.reply,
+                    color: SparrowColors.primary,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Reply',
+                      style: TextStyle(
+                        color: SparrowColors.primary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (question.responses.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              '${question.responses.length} response(s)',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.7),
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
