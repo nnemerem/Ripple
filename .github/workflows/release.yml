@@ -89,6 +89,39 @@ jobs:
           esac
           echo "Supabase secrets are non-empty and URL format is valid (values hidden)."
 
+      - name: Verify GitHub Supabase secrets resolve and match
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, socket
+          from urllib.parse import urlparse
+
+          url = os.environ['SUPABASE_URL']
+          key = os.environ['SUPABASE_ANON_KEY']
+          host = urlparse(url).hostname
+          try:
+              socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+          except OSError:
+              raise SystemExit('SUPABASE_URL from GitHub Actions secrets does not resolve in CI; refusing to build.')
+
+          # Legacy anon JWTs carry the project ref. Compare it without printing
+          # the key or its claims; newer publishable keys do not, so skip those.
+          parts = key.split('.')
+          if len(parts) == 3:
+              payload = parts[1] + '=' * (-len(parts[1]) % 4)
+              try:
+                  claims = json.loads(base64.urlsafe_b64decode(payload))
+              except Exception:
+                  claims = {}
+              ref = claims.get('ref')
+              url_ref = host.split('.')[0] if host else None
+              if ref and url_ref and ref != url_ref:
+                  raise SystemExit('SUPABASE_URL and SUPABASE_ANON_KEY in GitHub secrets belong to different projects; refusing to build.')
+          print('GitHub Supabase URL resolves and matches the anon key project (when key contains a project ref).')
+          PY
+
       - name: Install dependencies
         run: flutter pub get
 
