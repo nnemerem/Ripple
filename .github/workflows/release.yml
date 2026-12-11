@@ -69,22 +69,25 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
-      - name: Verify Supabase configuration (presence only)
-        run: |
-          if [ -z "$SUPABASE_URL" ]; then
-            echo "::error::SUPABASE_URL secret is missing — the app cannot log in without it."
-            echo "::error::Add the secret at: repo Settings → Secrets and variables → Actions"
-            exit 1
-          fi
-          if [ -z "$SUPABASE_ANON_KEY" ]; then
-            echo "::error::SUPABASE_ANON_KEY secret is missing — the app cannot log in without it."
-            echo "::error::Add the secret at: repo Settings → Secrets and variables → Actions"
-            exit 1
-          fi
-          echo "Supabase configuration present (values not printed)."
+      - name: Verify Supabase configuration
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -eu
+          if [ -z "$SUPABASE_URL" ] || [ "$SUPABASE_URL" = "https://your-project.supabase.co" ]; then
+            echo "::error::SUPABASE_URL is empty or a placeholder; refusing to produce a misconfigured APK."
+            exit 1
+          fi
+          if [ -z "$SUPABASE_ANON_KEY" ] || [ "$SUPABASE_ANON_KEY" = "your-anon-key-here" ]; then
+            echo "::error::SUPABASE_ANON_KEY is empty or a placeholder; refusing to produce a misconfigured APK."
+            exit 1
+          fi
+          case "$SUPABASE_URL" in
+            https://*.supabase.co) ;;
+            *) echo "::error::SUPABASE_URL must be an https://<project>.supabase.co URL."; exit 1 ;;
+          esac
+          echo "Supabase secrets are non-empty and URL format is valid (values hidden)."
 
       - name: Install dependencies
         run: flutter pub get
@@ -96,12 +99,26 @@ jobs:
         run: |
           flutter analyze lib/presentation/screens/moderation/appeals_screen.dart lib/presentation/screens/moderation/moderation_queue_screen.dart lib/services/supabase_service.dart 2>&1 | tee analyze.log || true
 
+      - name: Verify Flutter receives Supabase dart-defines
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -eu
+          flutter test \
+            --dart-define="SUPABASE_URL=$SUPABASE_URL" \
+            --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
+            test/supabase_build_config_test.dart
+
       - name: Build APK (release)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -o pipefail
           flutter build apk --release \
-            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
-            --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}" 2>&1 | tee build.log
+            --dart-define="SUPABASE_URL=$SUPABASE_URL" \
+            --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" 2>&1 | tee build.log
 
       - name: Upload APK artifact
         if: always()
