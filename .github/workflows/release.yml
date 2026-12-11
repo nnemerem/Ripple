@@ -150,7 +150,9 @@ jobs:
           flutter test \
             --dart-define="SUPABASE_URL=$SUPABASE_URL" \
             --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
-            test/supabase_build_config_test.dart
+            test/supabase_build_config_test.dart \
+            test/auth_error_message_test.dart \
+            test/sparrow_constants_test.dart
 
       - name: Build APK (release)
         env:
