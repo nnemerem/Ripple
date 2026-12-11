@@ -4,14 +4,14 @@ class SparrowConstants {
   static const String appVersion = '1.0.0';
   static const String appBundleId = 'com.n.o_group.sparrow';
 
-  // Supabase (injected at build time via --dart-define)
-  // Using static getters with String.fromEnvironment for dart-define support
-  static String get supabaseUrl => String.fromEnvironment(
+  // These must be const so String.fromEnvironment is evaluated by the
+  // compiler and the --dart-define values are embedded in the release binary.
+  static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
     defaultValue: 'https://your-project.supabase.co',
   );
 
-  static String get supabaseAnonKey => String.fromEnvironment(
+  static const String supabaseAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
     defaultValue: 'your-anon-key-here',
   );

@@ -99,6 +99,16 @@ jobs:
         run: |
           flutter analyze lib/presentation/screens/moderation/appeals_screen.dart lib/presentation/screens/moderation/moderation_queue_screen.dart lib/services/supabase_service.dart 2>&1 | tee analyze.log || true
 
+      - name: Verify Supabase dart-defines are compiled into Dart environment
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          flutter test \
+            --dart-define="SUPABASE_URL=$SUPABASE_URL" \
+            --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
+            test/supabase_build_config_test.dart
+
       - name: Build APK (release)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
