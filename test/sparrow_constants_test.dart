@@ -78,6 +78,17 @@ void main() {
     });
   });
 
+  group('SparrowConstants.emailValidation', () {
+    test('accepts modern long TLDs and plus aliases', () {
+      expect(SparrowConstants.emailRegex.hasMatch('name+tag@example.technology'), isTrue);
+    });
+
+    test('rejects malformed email addresses', () {
+      expect(SparrowConstants.emailRegex.hasMatch('not-an-email'), isFalse);
+      expect(SparrowConstants.emailRegex.hasMatch('person@localhost'), isFalse);
+    });
+  });
+
   group('SparrowConstants.pagination', () {
     test('defaultPageSize is 20', () {
       expect(SparrowConstants.defaultPageSize, 20);

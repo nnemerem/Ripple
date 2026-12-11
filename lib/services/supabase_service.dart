@@ -75,7 +75,7 @@ class SupabaseService {
     String? displayName,
   }) async {
     final response = await auth.signUp(
-      email: email,
+      email: email.trim().toLowerCase(),
       password: password,
       data: {
         'username': username,
@@ -97,13 +97,17 @@ class SupabaseService {
     return response;
   }
 
+  Future<void> resendSignUpConfirmation(String email) async {
+    await auth.resend(type: OtpType.signup, email: email.trim().toLowerCase());
+  }
+
   // Sign in with email and password
   Future<AuthResponse> signIn({
     required String email,
     required String password,
   }) async {
     final response = await auth.signInWithPassword(
-      email: email,
+      email: email.trim().toLowerCase(),
       password: password,
     );
 
@@ -113,11 +117,14 @@ class SupabaseService {
     final metadata = user?.userMetadata;
     final username = metadata?['username']?.toString().trim();
     if (user != null && username != null && username.isNotEmpty) {
-      await createProfile(
-        userId: user.id,
-        username: username,
-        displayName: metadata?['display_name']?.toString() ?? username,
-      );
+      final profile = await getProfile(user.id);
+      if (profile == null) {
+        await createProfile(
+          userId: user.id,
+          username: username,
+          displayName: metadata?['display_name']?.toString() ?? username,
+        );
+      }
     }
 
     return response;
@@ -130,7 +137,7 @@ class SupabaseService {
 
   // Reset password
   Future<void> resetPassword(String email) async {
-    await auth.resetPasswordForEmail(email);
+    await auth.resetPasswordForEmail(email.trim().toLowerCase());
   }
 
   // Update password

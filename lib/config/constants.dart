@@ -136,7 +136,7 @@ class SparrowConstants {
 
   // Regex patterns
   static final RegExp usernameRegex = RegExp(r'^[a-zA-Z0-9._]{1,30}$');
-  static final RegExp emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
+  static final RegExp emailRegex = RegExp(r'^[\w.+-]+@([\w-]+\.)+[\w-]{2,}$');
   static final RegExp hashtagRegex = RegExp(r'#(\w+)');
   static final RegExp mentionRegex = RegExp(r'@(\w+)');
 

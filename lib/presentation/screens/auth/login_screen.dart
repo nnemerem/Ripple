@@ -5,6 +5,7 @@ import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
+import 'package:sparrow/core/utils/auth_error_message.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -65,7 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('An error occurred. Please try again.'),
+            content: Text(AuthErrorMessage.from(e)),
             backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
@@ -303,7 +304,10 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _showForgotPasswordDialog() {
-    final emailController = TextEditingController(text: _emailController.text.trim());
+    final pageContext = context;
+    final emailController = TextEditingController(
+      text: _emailController.text.trim().toLowerCase(),
+    );
     bool isLoading = false;
 
     showDialog(
@@ -350,12 +354,19 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: isLoading
                   ? null
                   : () async {
+                      final email = emailController.text.trim().toLowerCase();
+                      if (!SparrowConstants.emailRegex.hasMatch(email)) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Enter a valid email address.')),
+                        );
+                        return;
+                      }
                       setState(() => isLoading = true);
                       try {
-                        await SupabaseService().resetPassword(emailController.text.trim());
-                        if (mounted) {
+                        await SupabaseService().resetPassword(email);
+                        if (pageContext.mounted) {
                           Navigator.pop(context);
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          ScaffoldMessenger.of(pageContext).showSnackBar(
                             const SnackBar(
                               content: Text('Password reset email sent!'),
                               behavior: SnackBarBehavior.floating,
@@ -366,14 +377,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('Error: ${e.toString()}'),
+                              content: Text(AuthErrorMessage.from(e)),
                               backgroundColor: SparrowColors.error,
                               behavior: SnackBarBehavior.floating,
                             ),
                           );
                         }
                       } finally {
-                        setState(() => isLoading = false);
+                        if (context.mounted) {
+                          setState(() => isLoading = false);
+                        }
                       }
                     },
               child: isLoading
@@ -387,6 +400,6 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
         ),
       ),
-    );
+    ).whenComplete(emailController.dispose);
   }
 }

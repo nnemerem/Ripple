@@ -5,6 +5,7 @@ import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
+import 'package:sparrow/core/utils/auth_error_message.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -41,7 +42,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     try {
       final response = await SupabaseService().signUp(
-        email: _emailController.text.trim(),
+        email: _emailController.text.trim().toLowerCase(),
         password: _passwordController.text,
         username: _usernameController.text.trim(),
         displayName: _displayNameController.text.trim(),
@@ -53,6 +54,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
           const SnackBar(
             content: Text('Account created. Check your email to confirm it, then log in.'),
             behavior: SnackBarBehavior.floating,
+            action: SnackBarAction(
+              label: 'Resend',
+              onPressed: _resendConfirmation,
+            ),
           ),
         );
         return;
@@ -82,7 +87,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('An error occurred. Please try again.'),
+            content: Text(AuthErrorMessage.from(e)),
             backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
@@ -92,6 +97,39 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
       }
+    }
+  }
+
+  Future<void> _resendConfirmation() async {
+    final email = _emailController.text.trim().toLowerCase();
+    if (email.isEmpty) return;
+    try {
+      await SupabaseService().resendSignUpConfirmation(email);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('A new confirmation email has been sent.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: SparrowColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not resend confirmation. Check your connection and retry.'),
+          backgroundColor: SparrowColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 

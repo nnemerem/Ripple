@@ -1,65 +1,67 @@
 # Instagram Parity — PRD + Roadmap
 
-**Purpose:** turn the raw "25-module" checklist into a verified product requirements document, a phased roadmap, and a gap list — before any new code is written.
+**Purpose:** maintain the 25-module implementation tracker: verified code already present, what still blocks parity, and what needs real-device/backend validation. This is a scope tracker, not a claim of full Instagram parity.
 
-**Honest baseline:** this is not a "rebuild Instagram" — it is a credible product with Instagram-level structure. Every status below was verified against the source in this repo (lib/, pubspec.yaml, assets/icons/, .github/workflows/, web/manifest.json), not aspirational. Scores are conservative.
+**Verification note:** statuses below are source-level estimates, not end-to-end certification. Supabase schema/deployment, third-party credentials, device behavior, and production operations must be verified against the active Sparrow project before a feature is called complete.
 
-**Three levels (from the source material, in our scale):**
+**Levels:**
 
-- **Level 1 — Visual recreation:** looks and feels like Instagram. ~70% there in the screens that show up every day (feed, stories, reels, profile, chat).
-- **Level 2 — Functional recreation:** core features work — posting, likes, comments, stories, reels, follows, DMs, search, notifications. ~55–60% there.
-- **Level 3 — Platform-level recreation:** recommendation engine, media pipeline, moderation, analytics, scalability. ~10% there. This is the long road.
+- **Level 1 — Visual:** screens, navigation, interaction states, accessibility, responsive behavior.
+- **Level 2 — Functional:** complete, tested user journeys backed by the active database and policies.
+- **Level 3 — Platform:** production moderation, recommendations, analytics, media processing, operations, and scale.
+
+Percentages are intentionally omitted until the full checklist can be verified against a running backend and devices.
 
 ---
 
 ## Honest status by module
 
-> Sources for each status: `lib/presentation/**`, `lib/services/**`, `lib/core/**`, `lib/config/**`, `web/manifest.json`, `.github/workflows/**`, `pubspec.yaml`, `test/` (absent — zero tests).
+> Sources: `lib/presentation/**`, `lib/services/**`, `lib/core/**`, `lib/config/**`, `web/`, `.github/workflows/**`, `supabase/migrations/**`, `pubspec.yaml`, and `test/`. Code presence is not proof that the active backend has migrations applied.
 
 | # | Module | Est. status | What exists today (verified) | What's missing |
 |---|---|---|---|---|
-| 01 | Authentication & Accounts | **🟡 ~50%** | Email/password sign up + login + reset (login screen has password-reset link), logout, guest mode (anonymous session), **deactivate account screen** (temporary disable via sign-out), **delete account screen** (type-confirm permanent deletion via sign-out). | Google/Apple sign-in, email verification flow, 2FA, trusted devices/login activity, backend account deactivation/deletion, session management policy. |
-| 02 | User Profiles | **🟡 ~55%** | Avatar (uploaded), username, display name, bio, website, followers/following counts, posts/reels/saved/liked tabs, edit-profile screen, share profile (link via ShareSheet), guest profile view. | Private/public account toggle, profile QR code, blocked/restricted user lists, followers-list/following-list detail sheets (followers/following sheets exist for likes — followers/following are tap-through to user profiles; the sheets themselves don't exist for all three), profile sharing to a real URL scheme (currently a deep link). |
+| 01 | Authentication & Accounts | **🟡 ~65%** | Email/password sign-up and login; password reset email; email-confirmation-aware sign-up; resend confirmation; profile creation deferred until an authenticated session and repaired after confirmed login; guest mode; session restore; auth guards; user-facing auth/backend errors. | Real-project end-to-end auth verification; OAuth providers; MFA/passkeys; trusted-device and session controls; password-reset deep-link completion; server-backed account deactivation/deletion. |
+| 02 | User Profiles | **🟡 ~70%** | Avatar, username, display name, bio, website, profile tabs/edit/share, private-account setting, blocked/restricted account screens and profile navigation. | QR codes; reliable public web profile URLs; complete followers/following management and requests; device/backend verification. |
 | 03 | Home Feed | **🟡 ~60%** | Following feed, pull-to-refresh, infinite scroll, paginated posts (10/page), unread-notification badge, story bar (one ring per user, viewed dimming, hide-on-report), shimmer skeleton loaders, empty state. | Suggested posts, algorithmic ranking, sponsored posts, hide-post, "not interested", full "suggested" feed. |
-| 04 | Posts & Publishing | **🟡 ~60%** | Photo posts, carousel posts (multi-media), captions, video post type, location caption field, hashtag chips (suggested hashtags), post deletion (own post via detail screen), guest-mode guard, threaded comment replies (`parent_id` on post_comments + reel_comments), saved collections (`saved_collections` + `saved_collection_items` schema). | Editing after publish, drafts, alt text, people tagging, cross-posting, audience controls, location tagging as a real geo attribute. Reply UI not yet wired into screens; collection UI not yet built. |
-| 05 | Stories | **🟡 ~50%** | Photo + video stories, text stories, stickers (drawing + text + emoji-ish), 24h expiration semantics, viewer (paged across groups, progress bars, auto-advance, video real-duration, pause on press, tap zones, hide-on-report, viewed-state tracking), story creation screen. | Text/sticker/music/quiz stickers (sticker = drawing/text only), mentions, location stickers, music stickers, polls/quizzes/questions, story replies, reactions, viewers list, privacy controls, highlights. |
+| 04 | Posts & Publishing | **🟡 ~70%** | Photo/carousel/video chirps, captions, hashtag suggestions, deletion, threaded reply service/UI, saved collections and collection UI, guest guard. | Edit published chirps, drafts, alt text, people tagging, cross-posting, audience controls, structured geolocation; verify media upload and database policies on active project. |
+| 05 | Stories | **🟡 ~60%** | Photo/video/text stories, drawing/text/emoji elements, 24-hour expiry, paced viewer, viewed state, story creation, viewer list screen. | Replies/reactions, mentions, location/music/poll/question stickers, highlights, audience/privacy controls; end-to-end backend/device validation. |
 | 06 | Reels | **🟡 ~40%** | Reels feed (PageView), reel detail, like/save, thumbnails, video playback with aspect-ratio centering, comments list (count on reels). | Video trimming/editing, audio library, original audio, voiceovers, speed controls, effects/filters, transitions, captions burn-in, cover images (thumbnail exists — need to verify 2nd-pass upload path), Remix, collaboration, insights. |
 | 07 | Interactions | **🟢 100%** | Like/unlike, double-tap like (animated heart burst), comments + add comments, share links, save/bookmark, comments count preview, comment deletion, double-tap popup + posts count on detail, comment-reply schema + service layer, reply UI wired into post + reel detail screens, saved collections UI in profile Saved tab, add-to-collection from post/reel detail screens, comment likes (post + reel) with heart toggle + count, **@mention notifications + tappable mention links in comments**, **comment pinning (post + reel)** with pushpin toggle + Pinned badge, **reposts (post + reel)** with repost button + count + owner notification, **emoji reactions (post + reel comments)** with reaction chips, per-user one-reaction picker, and reaction notifications. | — |
-| 08 | Direct Messaging | **🟡 ~40%** | 1:1 conversations, text + image messages (send + preview), real-time message stream via Supabase, read receipts, timestamps, realtime unread flags, conversation list with last message + count, guest guard. | Group conversations, voice messages, video notes, message reactions, replies, forward, edit, delete, disappearing messages, typing indicator, online status, message requests, group admin, pinned chats, conversation search. |
+| 08 | Direct Messaging | **🟡 ~65%** | 1:1 text/image chat, realtime updates, read receipts, reactions, replies, edit/delete, typing indicators, conversation list and guest guard. | Groups/admin, voice/video notes, forwarding, disappearing messages, online status, message requests, pinned chats, search; verify RLS and realtime policies on active project. |
 | 09 | Explore & Search | **🟢 ~80%** | Explore page (For You / Following / Reels tabs, grid layout with 2/3 columns toggle), search users, posts, reels (`ilike`), follow/unfollow from results, skeletons, **search by hashtag, location, audio**, **suggested accounts**, **trending posts**, **recent searches** with clear-all. | Hashtag/location/audio result deep-links; saved recent-search persistence across restarts; trending ranking signals; location/audio result detail pages. |
-| 10 | Notifications | **🟡 ~55%** | Like notifications (post + reel), comment notifications, follow notifications, unread badge in feed, in-app notifications list, "mark all read", deep links from notifications, read-state persistence, empty state. | Push notifications, notification preferences, mention/tag notifications (type exists in schema — not wired on the creation path), message-notification, live notification, notification history retention policy. |
+| 10 | Notifications | **🟡 ~65%** | In-app likes/comments/follows/mentions/reactions notifications, unread badge/list, mark-read, deep links and per-category preference UI/persistence. | Device push delivery and permission/token lifecycle; message/live notifications; retention policy; verify server-side notification creation policies. |
 | 11 | Following | **🟡 ~45%** | Follow/unfollow, followers + following counts, "Following" explore tab, search-follows toggle, profile stats, followers/following list sheets (for likes — separate, same shape). | Follow requests (accept/decline), remove followers, Close Friends, Favorites list, mutual followers, suggested accounts, activity status controls. |
 | 12 | Audio & Music | **🔴 ~10%** | Music title/artist text attached to reels (stored, not used for discovery). | Music discovery, audio search, trending sounds, save audio, use audio in reels with attribution, audio pages. |
 | 13 | Live Streaming | **🔴 ~0%** | — | Start/join live, live comments, reactions, guests, moderation, viewers, replay, notifications. |
 | 14 | Shopping & Monetization | **🔴 ~0%** | — | Product tagging, shopping catalog, subscriptions, partnerships, branded content, gifts, monetization, payouts. |
-| 15 | Privacy & Safety | **🟡 ~70%** | Report user + report post + report story (mark/snackbar), hide story, guest-mode privacy, login guard (AuthGuard), guest-mode create guard, **private account toggle** (is_private column + toggle/isPrivate service methods), **blocked accounts** table + RLS + block/unblock service methods + blocked accounts screen with unblock, **restricted accounts** table + RLS + restrict/unrestrict service methods + restricted accounts screen with unrestrict, **hidden words** table + RLS + add/remove/get/contains service methods + hidden words screen, **comment filters** table + RLS + set/get/canComment service methods + comment filters screen. | Message filters, mention controls, tag approval, sensitive-content controls, account security checks, real moderation of reported content. |
-| 16 | Settings & Preferences | **🟡 ~60%** | Version display, logout, guest sign-out, guest-mode banner, edit-profile flow, share profile, **private account toggle**, **download your data**, **deactivate/delete account rows**, **Privacy & Safety section** (blocked/restricted accounts, hidden words, comment filters), **Notifications section** (push notifications, **notification preferences screen with per-category toggles**). | Language, accessibility, data-usage, content-preferences rows, account center, push notification device-permission wiring, preference persistence (Supabase/local storage). |
-| 17 | Content Moderation | **🔴 ~10%** | Report UX (snackbar, no moderation backend). | Real report handling, spam/fake detection, community-guideline enforcement, comment moderation, copyright reporting, appeals, content-removal notifications. |
-| 18 | Creator & Professional Tools | **🔴 ~5%** | — | Professional dashboard, account switching, audience insights, post/reel/story analytics, reach/impressions, engagement, follower demographics, scheduled posts. |
+| 15 | Privacy & Safety | **🟡 ~70%** | Reports/appeals UI and schema, hide story, auth/guest guards, private account, block/restrict, hidden words and comment filters with screens/services. | Moderation operations and enforcement, message/mention/tag controls, sensitive-content controls, account security checks; validate all RLS rules against deployed schema. |
+| 16 | Settings & Preferences | **🟡 ~70%** | App preferences persisted locally (theme, notification categories), profile/settings flows, private account, data export UI, privacy/safety and legal screens, logout. | Device push wiring, localization/accessibility/data-usage controls, account center; backend-backed preference sync and account actions. |
+| 17 | Content Moderation | **🟡 ~45%** | Report, moderation queue, appeals screens, report/appeal schema and service methods. | Production moderator authorization/workflow, enforcement actions, spam detection, audit trail and user-removal notifications; screens alone are not a live moderation system. |
+| 18 | Creator & Professional Tools | **🟡 ~50%** | Dashboard, insights, scheduled-content and account-switching screens/routes. | Replace demo/static data with production metrics; server-side scheduling/publishing, authorization and analytics pipeline. |
 | 19 | Video & Media Infrastructure | **🟡 ~40%** | Media delivery layer (`MediaService` with `supabase`/`cloudflare`/`cloudinary` providers, build-time dart-define), `cached_network_image` for avatars + posts, Cloudinary/Cloudflare target architecture documented (`docs/MEDIA_PIPELINE.md`). | Cloudinary transforms not wired server-side, video transcoding, adaptive streaming, upload retry, upload progress, CDN delivery (target architecture documented). Uploads still go through Supabase Storage. |
-| 20 | Backend & Database | **🟡 ~45%** | profiles, posts, reels, stories, follows, post_comments (+ `parent_id`), reel_comments (+ `parent_id`), messages, conversations, conversation_participants, saved_posts, notifications, story_views, saved_collections, saved_collection_items (SQL-backed migration `20260101000001`), Postgres real-time (messages), RLS-ready (via Supabase auth), storage buckets (`posts`, `reels`, `stories`, `avatars`). | No indexes on feed/time-ordered queries, no search indexing, no real-time notification channel (server-pushed), no backups/time-machine, migration tooling (schema is implicit). |
-| 21 | Performance & Scalability | **🟡 ~35%** | Infinite pagination (10/posts), pull-to-refresh, paginated explore/reels/search, cached_network_image for media, splash flow locks on `Future.delayed`. | Caching beyond image caches, background processing, rate limiting, load balancing, database optimization, horizontal scaling, offline handling, network retry, error recovery flows. |
-| 22 | Interface & Experience | **🟡 ~65%** | Bottom navigation, Home, Search, Create, Reels, Profile, stories viewer (progress bars, page swipes), messaging interface (1:1 chat with bubbles), dark theme (default), PWA shell, loading skeletons (shimmer), empty states, error-free screen error surfaces, tungsten green (#22FF44) added to brand gradient + story ring, new tungsten-green logo concept, **accessibility semantics on Settings screen** (all rows, Private Account toggle, Switch to Real Account, Log Out) and **Notification Preferences screen** (all category toggles, Save button). | Light theme, responsive/desktop web layout (web/ exists — unverified), accessibility pass on remaining screens, light-mode token parity, keyboard navigation (desktop), native launcher icons still need regeneration for new logo. |
-| 23 | Web App & PWA | **🟡 ~30%** | web/ folder, manifest.json (standalone, theme color), PWA icon set, PWA launcher manifest. | Installable PWA verified on web, desktop layout (responsive), browser push notifications, deep linking (universal links web/Android), shareable profile/post URLs (strong deep-linking scheme exists as `ripple://` — not a real web scheme), browser history, offline fallback, desktop messaging, keyboard nav. |
+| 20 | Backend & Database | **🟡 ~45%** | Versioned SQL migrations, core social tables/policies, moderation/privacy/message-reaction schemas, Supabase auth/realtime services. | Confirm migrations are applied to the active Sparrow project; audit RLS/indexes, backup/restore, migration automation, search and realtime delivery. |
+| 21 | Performance & Scalability | **🟡 ~40%** | Paginated feeds/search/reels, image caching, connectivity monitor, local offline database/queue foundations, loading/error states. | Wire queue replay to user actions; retry/backoff, profiling, rate limits, query/index tuning, load testing and production observability. |
+| 22 | Interface & Experience | **🟡 ~70%** | Dark/light/system theme, responsive scroll surfaces, skeletons/empty/error states, accessibility work on key settings/preferences, native/PWA branding. | Full accessibility/keyboard audit, responsive desktop validation, remaining screen semantics, reduced-motion and localization checks. |
+| 23 | Web App & PWA | **🟡 ~50%** | Flutter web shell, manifest/icons, service worker with app-shell/offline fallback, theme configuration. | Verify install/offline behavior on browsers; responsive desktop parity, push, universal links, shareable web routes, history and keyboard navigation. |
 | 24 | Administration & Operations | **🔴 ~0%** | — | Admin dashboard, user/content management, report/ban management, analytics, system health, audit logs, feature flags. |
-| 25 | Testing & QA | **🔴 ~0%** | — | Zero test files exist. |
+| 25 | Testing & QA | **🟡 ~45%** | Flutter test suite and CI analyze/test workflows exist; auth configuration and core services have targeted tests; release CI verifies Supabase dart-defines and URL/key consistency. | Reliable green full CI; widget/integration tests for auth and core flows; test on real Android/iOS/web devices and active Supabase project. |
 
-**Overall estimated completion: Level 1 ~70%, Level 2 ~55%, Level 3 ~10%.** Nothing in this codebase is production-hardened yet; the current state is a well-designed prototype at Level 2 with a clear roadmap.
+**Overall:** the app has broad Level 1/2 feature coverage, but parity is still partial and is not production-certified. Prioritize the remaining Level 2 gaps and verify each against the active Supabase project and real devices before calling the checklist complete.
 
 ---
 
-## Recommended development order (from the source, adapted to this repo)
+## Recommended development order (prioritized from current gaps)
 
-**Phase 0 — Foundation (do first)**
-- Verify the schema in SQL (profiles/posts/reels/stories/follows/comments/messages/conversations/saved_posts/notifications/story_views). Add migrations + indexes. Fix avatar storage to use a private bucket + signed URLs.
-- Add an auth service with proper email/password + password reset + a guest-mode bypass-only exception.
-- Add a test runner + one test per core module (PRD item: Testing, module 25) — not before.
+**Phase 0 — Foundation (current gate)**
+- Apply and verify the Sparrow project migrations, tables, RLS, and storage policies.
+- Verify authentication end-to-end: sign-up with confirmation on/off, resend, confirmed login/profile repair, reset password, session restore, guest restrictions, and logout.
+- Keep the existing Flutter test/CI harness green; add integration coverage for real auth and backend policies.
+- Resolve critical auth/backend errors before starting additional feature work.
 
-**Phase 1 — Core social (feed, search, DMs, posts)**
-- Feed pagination polish; post editing (own-post, own-media); alt text for posts; location tagging; people tagging; save collections.
-- Comment replies + mention notifications for replies.
-- Explore + search suggestions, recent searches, hashtag search (`caption LIKE '%#tag%'`).
-- Message replies + edit/delete messages; typing indicator (real-time presence).
+**Phase 1 — Core social (remaining)**
+- Post editing, drafts, alt text, people/location tagging, audience controls, and cross-posting.
+- Finish follow requests/removal, profile URLs, and verified hashtag/location/audio deep links.
+- Close remaining message-request/group-chat gaps and verify realtime/RLS behavior.
 
 **Phase 2 — Media experience**
 - Story stickers (polls, questions, location, music), story replies, viewers list, story highlights.
@@ -78,14 +80,14 @@
 
 ---
 
-## Required schema changes (what a PRD must define)
+## Schema and operations verification checklist
 
 Before any new feature lands, define in SQL:
-- Comment replies: done — `post_comments.parent_id` + `reel_comments.parent_id` (migration `20260101000001`), service methods `getPostComments`/`getReelComments`/`createPostComment`/`createReelComment` with optional `parent_id`. `comment_likes` and `post_comment_pins` still pending.
-- Collections: done — `saved_collections` + `saved_collection_items` (migration `20260101000001`), service methods `createCollection`/`getCollections`/`addToCollection`/`removeFromCollection`/`getCollectionItems`. UI pending.
-- Saved-post collections: `saved_posts` kept as the default "All posts" list; collections layer on top (non-breaking).
-- Storage buckets: document the paths (`avatars/`, `posts/`, `reels/`, `stories/`) and add a `users/` prefix for per-user media.
-- Indexes: `(user_id, created_at DESC)` on `posts`, `reels`, `stories`, `messages`; `(conversation_id, created_at DESC)` on `messages`; `(user_id, is_read, created_at DESC)` on `notifications`.
+- Replies, comment likes/pinning, reactions, privacy controls, message reactions, and moderation have versioned migrations in `supabase/migrations/`; verify they are applied to the active Sparrow project and match deployed policies.
+- Collections: schema, service methods, and UI exist; verify create/add/remove/list against the active project.
+- Saved-post collections: `saved_posts` remains the default list; custom collections layer on top.
+- Storage buckets: confirm bucket creation, ownership policies, path scoping and signed/public URL choices in the active project; do not assume commented SQL policies are deployed.
+- Indexes: audit query plans and add feed/time-order indexes for posts/reels/stories/messages and unread notifications where needed.
 
 ## Known blockers / non-goals
 
@@ -95,4 +97,4 @@ Before any new feature lands, define in SQL:
 
 ## Bottom line
 
-The current repo is at **Level 2 (functional)** with one platform-level surface (auth, real-time chat, PWA manifest) — and Level 3 is out of scope for this phase. The fastest compounding win is **Phase 0 → Phase 1**: finish the schema, close the Level 2 gaps, and build the test harness before any Level 3 build.
+This tracker is not “finished” by marking every feature complete: it records both implemented surfaces and honest gaps. The immediate gate is **authentication + active-project schema verification**, followed by the remaining Level 2 user journeys. Treat each item as complete only after its backend migration, RLS policy, UI flow, automated test, and device behavior are verified.
