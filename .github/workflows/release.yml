@@ -98,13 +98,23 @@ jobs:
           import base64, json, os, socket
           from urllib.parse import urlparse
 
+          def fail(message):
+              print(f'::error::{message}')
+              with open('diag.txt', 'a') as f:
+                  f.write(message + '\n')
+              summary = os.environ.get('GITHUB_STEP_SUMMARY')
+              if summary:
+                  with open(summary, 'a') as f:
+                      f.write('### Supabase secret validation failed\n\n' + message + '\n')
+              raise SystemExit(1)
+
           url = os.environ['SUPABASE_URL']
           key = os.environ['SUPABASE_ANON_KEY']
           host = urlparse(url).hostname
           try:
               socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
           except OSError:
-              raise SystemExit('SUPABASE_URL from GitHub Actions secrets does not resolve in CI; refusing to build.')
+              fail(f'The GitHub SUPABASE_URL hostname ({host}) does not resolve from the release runner.')
 
           # Legacy anon JWTs carry the project ref. Compare it without printing
           # the key or its claims; newer publishable keys do not, so skip those.
@@ -118,7 +128,7 @@ jobs:
               ref = claims.get('ref')
               url_ref = host.split('.')[0] if host else None
               if ref and url_ref and ref != url_ref:
-                  raise SystemExit('SUPABASE_URL and SUPABASE_ANON_KEY in GitHub secrets belong to different projects; refusing to build.')
+                  fail('The GitHub SUPABASE_URL and SUPABASE_ANON_KEY belong to different Supabase projects.')
           print('GitHub Supabase URL resolves and matches the anon key project (when key contains a project ref).')
           PY
 
