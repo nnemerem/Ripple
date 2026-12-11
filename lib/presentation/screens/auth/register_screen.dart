@@ -51,8 +51,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (!mounted) return;
       if (response.session == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Account created. Check your email to confirm it, then log in.'),
+          SnackBar(
+            content: const Text('Account created. Check your email to confirm it, then log in.'),
             behavior: SnackBarBehavior.floating,
             action: SnackBarAction(
               label: 'Resend',
