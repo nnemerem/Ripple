@@ -40,16 +40,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() => _isLoading = true);
 
     try {
-      await SupabaseService().signUp(
+      final response = await SupabaseService().signUp(
         email: _emailController.text.trim(),
         password: _passwordController.text,
         username: _usernameController.text.trim(),
         displayName: _displayNameController.text.trim(),
       );
 
-      if (mounted) {
-        context.go(SparrowConstants.routeFeed);
+      if (!mounted) return;
+      if (response.session == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Account created. Check your email to confirm it, then log in.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
       }
+      context.go(SparrowConstants.routeFeed);
     } on ConfigurationException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

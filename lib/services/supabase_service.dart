@@ -83,8 +83,10 @@ class SupabaseService {
       },
     );
 
-    // Create profile if sign up successful
-    if (response.user != null) {
+    // Email confirmation is commonly enabled. In that case Supabase returns a
+    // user but no session, so an RLS-protected profile insert cannot succeed
+    // until the user confirms and signs in.
+    if (response.user != null && response.session != null) {
       await createProfile(
         userId: response.user!.id,
         username: username,
@@ -100,10 +102,25 @@ class SupabaseService {
     required String email,
     required String password,
   }) async {
-    return await auth.signInWithPassword(
+    final response = await auth.signInWithPassword(
       email: email,
       password: password,
     );
+
+    // Complete profile creation after email-confirmed registrations, which
+    // have no authenticated session during the initial sign-up request.
+    final user = response.user;
+    final metadata = user?.userMetadata;
+    final username = metadata?['username']?.toString().trim();
+    if (user != null && username != null && username.isNotEmpty) {
+      await createProfile(
+        userId: user.id,
+        username: username,
+        displayName: metadata?['display_name']?.toString() ?? username,
+      );
+    }
+
+    return response;
   }
 
   // Sign out
