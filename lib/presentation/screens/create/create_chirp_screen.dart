@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
+import 'package:sparrow/core/services/chirp_draft_service.dart';
 
 class CreateChirpScreen extends StatefulWidget {
   const CreateChirpScreen({super.key});
@@ -22,7 +23,21 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
   final Map<String, TextEditingController> _altTextControllers = {};
   bool _showAltText = false;
   bool _isPosting = false;
+  bool _isSavingDraft = false;
+  String? _activeDraftId;
+  List<Map<String, dynamic>> _drafts = [];
   final ImagePicker _picker = ImagePicker();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDrafts();
+  }
+
+  Future<void> _loadDrafts() async {
+    final drafts = await ChirpDraftService.instance.getDrafts();
+    if (mounted) setState(() => _drafts = drafts);
+  }
 
   @override
   void dispose() {
@@ -60,7 +75,7 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
         setState(() {
           _selectedFiles.addAll(toAdd);
           for (final file in toAdd) {
-            _altTextControllers.putIfAbsent(file.path, TextEditingController.new);
+            _altTextControllers.putIfAbsent(file.path, () => TextEditingController());
           }
         });
       }
@@ -77,11 +92,136 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
     }
   }
 
+  Future<void> _pickVideo() async {
+    if (_selectedFiles.length >= 10) return;
+    try {
+      final video = await _picker.pickVideo(source: ImageSource.gallery);
+      if (video == null) return;
+      setState(() {
+        _selectedFiles.add(video);
+        _altTextControllers.putIfAbsent(video.path, () => TextEditingController());
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not select video: $error')),
+        );
+      }
+    }
+  }
+
   void _removeMedia(int index) {
     setState(() {
       final removed = _selectedFiles.removeAt(index);
       _altTextControllers.remove(removed.path)?.dispose();
     });
+  }
+
+  Future<void> _saveDraft() async {
+    if (_captionController.text.trim().isEmpty && _locationController.text.trim().isEmpty && _selectedFiles.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add a caption, location, or media before saving a draft')),
+      );
+      return;
+    }
+    setState(() => _isSavingDraft = true);
+    try {
+      final id = _activeDraftId ?? DateTime.now().microsecondsSinceEpoch.toString();
+      await ChirpDraftService.instance.saveDraft(
+        id: id,
+        caption: _captionController.text,
+        location: _locationController.text,
+        mediaPaths: _selectedFiles.map((file) => file.path).toList(),
+        altTexts: {
+          for (final entry in _altTextControllers.entries) entry.key: entry.value.text,
+        },
+      );
+      _activeDraftId = id;
+      await _loadDrafts();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Draft saved on this device')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save draft: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingDraft = false);
+    }
+  }
+
+  Future<void> _restoreDraft(Map<String, dynamic> draft) async {
+    final media = draft['media'] as List? ?? const [];
+    final files = <XFile>[];
+    final altTexts = <String, String>{};
+    for (final raw in media) {
+      if (raw is! Map) continue;
+      final path = raw['path'] as String?;
+      if (path == null || !await File(path).exists()) continue;
+      files.add(XFile(path));
+      altTexts[path] = raw['alt_text'] as String? ?? '';
+    }
+    for (final controller in _altTextControllers.values) {
+      controller.dispose();
+    }
+    setState(() {
+      _selectedFiles
+        ..clear()
+        ..addAll(files);
+      _altTextControllers
+        ..clear()
+        ..addEntries(files.map((file) => MapEntry(file.path, TextEditingController(text: altTexts[file.path]))));
+      _captionController.text = draft['caption'] as String? ?? '';
+      _locationController.text = draft['location'] as String? ?? '';
+      _activeDraftId = draft['id'] as String?;
+      _showAltText = altTexts.values.any((text) => text.isNotEmpty);
+    });
+  }
+
+  void _showDraftPicker() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * 0.55,
+          child: _drafts.isEmpty
+              ? const Center(child: Text('No saved drafts yet'))
+              : ListView.builder(
+                  itemCount: _drafts.length,
+                  itemBuilder: (context, index) {
+                    final draft = _drafts[index];
+                    final id = draft['id'] as String;
+                    final caption = (draft['caption'] as String? ?? '').trim();
+                    final savedAt = DateTime.tryParse(draft['updated_at'] as String? ?? '');
+                    return ListTile(
+                      leading: const Icon(Icons.edit_note),
+                      title: Text(caption.isEmpty ? 'Untitled draft' : caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(savedAt == null ? 'Draft' : 'Saved ${savedAt.toLocal()}'),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _restoreDraft(draft);
+                      },
+                      trailing: IconButton(
+                        tooltip: 'Delete draft',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          await ChirpDraftService.instance.deleteDraft(id);
+                          if (_activeDraftId == id) _activeDraftId = null;
+                          await _loadDrafts();
+                          if (sheetContext.mounted) Navigator.pop(sheetContext);
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ),
+    );
   }
 
   Future<void> _chirp() async {
@@ -141,6 +281,12 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
 
       // Update user posts count
       await SupabaseService().client.rpc('increment_posts_count', params: {'user_id': currentUserId});
+      final publishedDraftId = _activeDraftId;
+      if (publishedDraftId != null) {
+        await ChirpDraftService.instance.deleteDraft(publishedDraftId);
+        _activeDraftId = null;
+      }
+      await _loadDrafts();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -183,6 +329,21 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
           onPressed: () => context.pop(),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Saved drafts',
+            onPressed: _showDraftPicker,
+            icon: Badge(
+              isLabelVisible: _drafts.isNotEmpty,
+              label: Text('${_drafts.length}'),
+              child: const Icon(Icons.drafts_outlined),
+            ),
+          ),
+          TextButton(
+            onPressed: _isPosting || _isSavingDraft ? null : _saveDraft,
+            child: _isSavingDraft
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Save'),
+          ),
           TextButton(
             onPressed: _isPosting || _selectedFiles.isEmpty ? null : _chirp,
             child: _isPosting
@@ -224,6 +385,15 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
           else
             _EmptyMediaPlaceholder(onTap: _pickMedia),
 
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _selectedFiles.length >= 10 ? null : _pickVideo,
+              icon: const Icon(Icons.video_library_outlined),
+              label: const Text('Add video'),
+            ),
+          ),
+
           if (_selectedFiles.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -252,7 +422,7 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
                     maxLines: 2,
                     decoration: InputDecoration(
                       labelText: 'Description for item ${entry.key + 1}',
-                      hintText: 'Describe this image for people using screen readers',
+                      hintText: 'Describe this media for people using screen readers',
                       border: const OutlineInputBorder(),
                       counterText: '',
                     ),
