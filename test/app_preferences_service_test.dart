@@ -71,6 +71,7 @@ void main() {
       expect(prefs.typingIndicatorText, 'is typing...');
       expect(prefs.typingIndicatorEmoji, '');
       expect(prefs.typingIndicatorAnimation, 'dots');
+      expect(prefs.typingIndicatorColor, '#FF6B35');
     });
   });
 }

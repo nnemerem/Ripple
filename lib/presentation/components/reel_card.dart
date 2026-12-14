@@ -118,7 +118,8 @@ class _ReelCardState extends State<ReelCard> {
     final commentsCount = _getCommentsCount();
     final isLiked = _getIsLiked();
     final thumbnailUrl = widget.reel['thumbnail_url'] as String?;
-    final searchQuery = _relatedSearchQuery(musicTitle, musicArtist, caption);
+    final relatedQueries = _relatedSearchQueries(musicTitle, musicArtist, caption);
+    final searchQuery = relatedQueries.isEmpty ? '' : relatedQueries.first;
 
     return GestureDetector(
       onTap: _togglePlayPause,
@@ -212,35 +213,64 @@ class _ReelCardState extends State<ReelCard> {
               left: 16,
               right: 16,
               bottom: 72,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => widget.onSearch(searchQuery),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.search, color: Colors.white, size: 21),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Search · $searchQuery',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.64),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => widget.onSearch(searchQuery),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.search, color: Colors.white, size: 21),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Search · $searchQuery',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
+                          const Icon(Icons.chevron_right, color: Colors.white, size: 22),
+                        ],
+                      ),
+                    ),
+                    if (relatedQueries.length > 1) ...[
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: relatedQueries.skip(1).map((query) => Padding(
+                            padding: const EdgeInsets.only(right: 7),
+                            child: ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: Colors.white.withValues(alpha: 0.12),
+                              side: BorderSide.none,
+                              label: Text(
+                                query,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontSize: 11),
+                              ),
+                              onPressed: () => widget.onSearch(query),
+                            ),
+                          )).toList(),
                         ),
                       ),
-                      const Icon(Icons.chevron_right, color: Colors.white, size: 22),
                     ],
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -407,18 +437,47 @@ class _ReelCardState extends State<ReelCard> {
     return false;
   }
 
-  String _relatedSearchQuery(String? title, String? artist, String? caption) {
+  List<String> _relatedSearchQueries(
+    String? title,
+    String? artist,
+    String? caption,
+  ) {
+    final queries = <String>[];
     final musicQuery = [title, artist]
         .whereType<String>()
         .map((part) => part.trim())
         .where((part) => part.isNotEmpty)
         .join(' ');
-    if (musicQuery.isNotEmpty) return musicQuery;
-    if (caption == null) return '';
+    if (musicQuery.isNotEmpty) queries.add(musicQuery);
 
-    final firstLine = caption.split(RegExp(r'[\n.!?]')).first.trim();
-    final words = firstLine.split(RegExp(r'\s+')).where((word) => word.isNotEmpty);
-    return words.take(8).join(' ');
+    if (caption != null && caption.trim().isNotEmpty) {
+      final hashtags = RegExp(r'#([A-Za-z0-9_]+)')
+          .allMatches(caption)
+          .map((match) => match.group(1)!)
+          .take(3)
+          .map((tag) => '#$tag');
+      queries.addAll(hashtags);
+
+      final cleanCaption = caption
+          .replaceAll(RegExp(r'#\S+'), '')
+          .replaceAll(RegExp(r'@[\w.]+'), '')
+          .replaceAll(RegExp(r'[\n.!?]+'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (cleanCaption.isNotEmpty) {
+        final phrase = cleanCaption.split(' ').take(6).join(' ');
+        if (phrase.length > 2) queries.add(phrase);
+      }
+    }
+
+    if (queries.isEmpty) return const [];
+    final unique = <String>[];
+    for (final query in queries) {
+      if (!unique.any((existing) => existing.toLowerCase() == query.toLowerCase())) {
+        unique.add(query);
+      }
+    }
+    return unique.take(4).toList();
   }
 
   String _formatCount(int count) {

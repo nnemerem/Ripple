@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/presentation/components/animated_typing_dots.dart';
 import 'package:sparrow/services/supabase_service.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -925,6 +926,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 final customText = style['indicator_text'] as String?;
                 final customEmoji = style['indicator_emoji'] as String? ?? '';
                 final animation = style['indicator_animation'] as String? ?? 'dots';
+                final color = _typingColor(style['indicator_color'] as String?);
                 final label = _typingUsers.length > 3
                     ? '${_typingUsers.length} people typing'
                     : '${_getUserName(firstUser)} ${customText?.trim().isNotEmpty == true ? customText : 'is typing...'}';
@@ -934,17 +936,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (animation != 'none') ...[
-                        ...List.generate(3, (index) => Container(
-                          width: 6,
-                          height: 6,
-                          margin: const EdgeInsets.only(right: 3),
-                          decoration: BoxDecoration(
-                            color: SparrowColors.primary.withValues(
-                              alpha: animation == 'pulse' && index == 1 ? 0.45 : 1,
-                            ),
-                            shape: BoxShape.circle,
-                          ),
-                        )),
+                        AnimatedTypingDots(color: color, pulse: animation == 'pulse'),
                         const SizedBox(width: 4),
                       ],
                       if (customEmoji.isNotEmpty) ...[
@@ -1120,6 +1112,13 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
+  }
+
+  Color _typingColor(String? value) {
+    if (value == null || !RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(value)) {
+      return SparrowColors.primary;
+    }
+    return Color(int.parse(value.substring(1), radix: 16) | 0xFF000000);
   }
 
   String _getUserName(String userId) {

@@ -1912,6 +1912,7 @@ class SupabaseService {
         'indicator_text': preferences.typingIndicatorText,
         'indicator_emoji': preferences.typingIndicatorEmoji,
         'indicator_animation': preferences.typingIndicatorAnimation,
+        'indicator_color': preferences.typingIndicatorColor,
       }, onConflict: 'conversation_id, user_id');
     } else {
       await client.from(SparrowConstants.tableTypingIndicators).delete()

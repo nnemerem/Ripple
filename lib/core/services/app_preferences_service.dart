@@ -39,6 +39,7 @@ class AppPreferencesService {
   String get typingIndicatorText => _readString('typing_indicator_text', 'is typing...');
   String get typingIndicatorEmoji => _readString('typing_indicator_emoji', '');
   String get typingIndicatorAnimation => _readString('typing_indicator_animation', 'dots');
+  String get typingIndicatorColor => _readString('typing_indicator_color', '#FF6B35');
 
   /// Initialise Hive and open the preferences box.
   Future<void> init() async {
@@ -147,6 +148,10 @@ class AppPreferencesService {
 
   Future<void> setTypingIndicatorAnimation(String value) async {
     await _writeString('typing_indicator_animation', value);
+  }
+
+  Future<void> setTypingIndicatorColor(String value) async {
+    await _writeString('typing_indicator_color', value);
   }
 
   /// Returns a human-readable label for the current theme mode.
