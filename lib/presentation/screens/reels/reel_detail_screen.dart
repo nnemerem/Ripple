@@ -36,6 +36,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
   Map<String, dynamic>? _reel;
   List<Map<String, dynamic>> _topLevelComments = [];
   Map<String, List<Map<String, dynamic>>> _repliesByParent = {};
+  String _commentSortMode = 'newest';
   List<Map<String, dynamic>> _collections = [];
   Map<String, bool> _commentLikeStatus = {};
   Map<String, int> _commentLikeCounts = {};
@@ -64,6 +65,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _commentSortMode = AppPreferencesService().commentSortMode;
     _loadReel();
     _loadComments();
     _loadCollections();
@@ -322,6 +324,11 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
         setState(() {
           _topLevelComments = topLevel;
           _repliesByParent = repliesByParent;
+          sortComments(
+            _topLevelComments,
+            mode: _commentSortMode,
+            likeCounts: _commentLikeCounts,
+          );
           _isLoadingComments = false;
         });
         _loadCommentLikes();
@@ -383,6 +390,11 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
         _commentLikeStatus = likeStatus;
         _commentLikeCounts = likeCounts;
         _commentPinnedStatus = pinnedStatus;
+        sortComments(
+          _topLevelComments,
+          mode: _commentSortMode,
+          likeCounts: _commentLikeCounts,
+        );
       });
     }
   }
@@ -1494,6 +1506,41 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
                   '${_getCommentsCount()}',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: SparrowColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                PopupMenuButton<String>(
+                  tooltip: 'Sort comments',
+                  initialValue: _commentSortMode,
+                  onSelected: (mode) {
+                    setState(() {
+                      _commentSortMode = mode;
+                      sortComments(
+                        _topLevelComments,
+                        mode: mode,
+                        likeCounts: _commentLikeCounts,
+                      );
+                    });
+                    AppPreferencesService().setCommentSortMode(mode);
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'newest', child: Text('Newest first')),
+                    PopupMenuItem(value: 'top', child: Text('Top liked')),
+                    PopupMenuItem(value: 'oldest', child: Text('Oldest first')),
+                  ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        switch (_commentSortMode) {
+                          'top' => 'Top liked',
+                          'oldest' => 'Oldest',
+                          _ => 'Newest',
+                        },
+                        style: TextStyle(color: SparrowColors.textSecondary, fontSize: 12),
+                      ),
+                      const Icon(Icons.expand_more, size: 18),
+                    ],
                   ),
                 ),
                 const Spacer(),
