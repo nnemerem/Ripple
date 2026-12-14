@@ -22,7 +22,7 @@ drop policy if exists "Users can remove own close friends" on public.close_frien
 create policy "Users can remove own close friends" on public.close_friends
   for delete using (auth.uid() = user_id);
 
-create or replace function public.is_close_friend(p_owner_id uuid, p_viewer_id uuid)
+create or replace function public.is_close_friend(p_owner_id uuid)
 returns boolean
 language sql
 stable
@@ -31,11 +31,11 @@ set search_path = public
 as $$
   select exists (
     select 1 from public.close_friends
-    where user_id = p_owner_id and friend_id = p_viewer_id
+    where user_id = p_owner_id and friend_id = auth.uid()
   );
 $$;
-revoke all on function public.is_close_friend(uuid, uuid) from public;
-grant execute on function public.is_close_friend(uuid, uuid) to authenticated;
+revoke all on function public.is_close_friend(uuid) from public;
+grant execute on function public.is_close_friend(uuid) to authenticated, anon;
 
 alter table public.stories
   add column if not exists audience text not null default 'everyone'
@@ -48,6 +48,6 @@ create policy "Stories are viewable by audience" on public.stories
     and (
       audience = 'everyone'
       or auth.uid() = user_id
-      or public.is_close_friend(stories.user_id, auth.uid())
+      or public.is_close_friend(stories.user_id)
     )
   );
