@@ -1921,6 +1921,36 @@ class SupabaseService {
     }
   }
 
+  Future<void> setCommentTyping({
+    required String contentType,
+    required String contentId,
+    required bool isTyping,
+  }) async {
+    final userId = currentUser?.id;
+    if (userId == null) return;
+    final query = client.from(SparrowConstants.tableCommentTypingIndicators);
+    if (!isTyping) {
+      await query
+          .delete()
+          .eq('content_type', contentType)
+          .eq('content_id', contentId)
+          .eq('user_id', userId);
+      return;
+    }
+
+    final preferences = AppPreferencesService();
+    await query.upsert({
+      'content_type': contentType,
+      'content_id': contentId,
+      'user_id': userId,
+      'updated_at': DateTime.now().toIso8601String(),
+      'indicator_text': preferences.typingIndicatorText,
+      'indicator_emoji': preferences.typingIndicatorEmoji,
+      'indicator_animation': preferences.typingIndicatorAnimation,
+      'indicator_color': preferences.typingIndicatorColor,
+    }, onConflict: 'content_type,content_id,user_id');
+  }
+
   /// Get users currently typing in a conversation (within the last 3 seconds).
   Future<List<String>> getTypingUsers(String conversationId) async {
     final cutoff = DateTime.now().subtract(const Duration(seconds: 3));

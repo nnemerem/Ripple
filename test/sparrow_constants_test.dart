@@ -23,6 +23,7 @@ void main() {
       expect(SparrowConstants.tableReels, isNotEmpty);
       expect(SparrowConstants.tableFollows, isNotEmpty);
       expect(SparrowConstants.tableFollowRequests, 'follow_requests');
+      expect(SparrowConstants.tableCommentTypingIndicators, 'comment_typing_indicators');
       expect(SparrowConstants.routeFollowRequests, '/profile/follow-requests');
       expect(SparrowConstants.tableChirpComments, isNotEmpty);
       expect(SparrowConstants.tableReelComments, isNotEmpty);

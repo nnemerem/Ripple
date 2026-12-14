@@ -95,6 +95,7 @@ class SparrowConstants {
   static const String tableCommentFilters = 'comment_filters';
   static const String tableMessageReactions = 'message_reactions';
   static const String tableTypingIndicators = 'typing_indicators';
+  static const String tableCommentTypingIndicators = 'comment_typing_indicators';
   static const String tableReports = 'reports';
   static const String tableAppeals = 'appeals';
   static const String tableContentFlags = 'content_flags';

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:sparrow/presentation/components/flutters_list_sheet.dart';
@@ -11,6 +13,7 @@ import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
+import 'package:sparrow/presentation/components/comment_tools.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
 const List<String> _reactionEmojis = [
@@ -47,6 +50,10 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
   bool _showAllComments = false;
   String? _replyingTo; // comment id whose reply input is open
   final Map<String, TextEditingController> _replyControllers = {};
+  StreamSubscription<List<Map<String, dynamic>>>? _commentTypingSubscription;
+  Timer? _commentTypingTimer;
+  DateTime? _lastCommentTypingPublished;
+  List<Map<String, dynamic>> _commentTypers = [];
 
   @override
   void initState() {
@@ -56,6 +63,60 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     _loadCollections();
     _loadReposts();
     _loadCommentReactions();
+    _subscribeToCommentTyping();
+  }
+
+  void _subscribeToCommentTyping() {
+    final currentUserId = SupabaseService().currentUser?.id;
+    if (currentUserId == null) return;
+    _commentTypingSubscription = SupabaseService().client
+        .from(SparrowConstants.tableCommentTypingIndicators)
+        .stream(primaryKey: ['content_type', 'content_id', 'user_id'])
+        .eq('content_type', 'chirp')
+        .eq('content_id', widget.chirpId)
+        .listen((rows) {
+      if (!mounted) return;
+      setState(() {
+        _commentTypers = rows.where((row) =>
+          row['user_id'] != currentUserId &&
+          DateTime.tryParse(row['updated_at'] as String? ?? '')
+                  ?.isAfter(DateTime.now().subtract(const Duration(seconds: 8))) == true,
+        ).toList();
+      });
+    }, onError: (_) {});
+  }
+
+  void _onCommentTextChanged(String value) {
+    _commentTypingTimer?.cancel();
+    final service = SupabaseService();
+    if (value.trim().isEmpty) {
+      service.setCommentTyping(contentType: 'chirp', contentId: widget.chirpId, isTyping: false)
+          .catchError((_) {});
+      _lastCommentTypingPublished = null;
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastCommentTypingPublished == null ||
+        now.difference(_lastCommentTypingPublished!) > const Duration(seconds: 1)) {
+      _lastCommentTypingPublished = now;
+      service.setCommentTyping(contentType: 'chirp', contentId: widget.chirpId, isTyping: true)
+          .catchError((_) {});
+    }
+    _commentTypingTimer = Timer(const Duration(seconds: 4), () {
+      service.setCommentTyping(contentType: 'chirp', contentId: widget.chirpId, isTyping: false)
+          .catchError((_) {});
+      _lastCommentTypingPublished = null;
+    });
+  }
+
+  Future<void> _stopCommentTyping() async {
+    _commentTypingTimer?.cancel();
+    _lastCommentTypingPublished = null;
+    try {
+      await SupabaseService().setCommentTyping(
+        contentType: 'chirp', contentId: widget.chirpId, isTyping: false,
+      );
+    } catch (_) {}
   }
 
   Future<void> _loadReposts() async {
@@ -130,6 +191,9 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
 
   @override
   void dispose() {
+    _commentTypingTimer?.cancel();
+    _commentTypingSubscription?.cancel();
+    _stopCommentTyping();
     _commentController.dispose();
     _scrollController.dispose();
     for (final c in _replyControllers.values) c.dispose();
@@ -551,6 +615,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
   }
 
   Future<void> _addComment({String? parentId}) async {
+    await _stopCommentTyping();
     final content = _commentController.text.trim();
     if (content.isEmpty) return;
 
@@ -1755,44 +1820,73 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     );
   }
 
+  List<String> _relatedCommentSearches() {
+    final caption = _chirp?['caption'] as String? ?? '';
+    final queries = RegExp(r'#([A-Za-z0-9_]+)')
+        .allMatches(caption)
+        .take(3)
+        .map((match) => '#${match.group(1)}')
+        .toList();
+    if (caption.trim().isNotEmpty) {
+      final phrase = caption
+          .replaceAll(RegExp(r'#\S+'), '')
+          .replaceAll(RegExp(r'@[\w.]+'), '')
+          .trim()
+          .split(RegExp(r'\s+'))
+          .take(5)
+          .join(' ');
+      if (phrase.length > 2 && !queries.contains(phrase)) queries.add(phrase);
+    }
+    return queries.take(3).toList();
+  }
+
   Widget _buildCommentInput() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
       decoration: BoxDecoration(
         color: SparrowColors.surface,
         border: Border(top: BorderSide(color: SparrowColors.divider)),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CircleAvatar(
-            radius: 16,
-            backgroundColor: SparrowColors.surfaceVariant,
-            backgroundImage: SupabaseService().currentUser?.userMetadata?['avatar_url'] != null
-                ? CachedNetworkImageProvider(SupabaseService().currentUser!.userMetadata!['avatar_url'])
-                : null,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: TextField(
-              controller: _commentController,
-              style: const TextStyle(color: SparrowColors.textPrimary),
-              decoration: InputDecoration(
-                hintText: 'Add a comment...',
-                hintStyle: TextStyle(color: SparrowColors.textTertiary),
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
+          CommentTypingIndicator(typers: _commentTypers),
+          RelatedCommentSearches(queries: _relatedCommentSearches()),
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 16,
+                backgroundColor: SparrowColors.surfaceVariant,
+                backgroundImage: SupabaseService().currentUser?.userMetadata?['avatar_url'] != null
+                    ? CachedNetworkImageProvider(SupabaseService().currentUser!.userMetadata!['avatar_url'])
+                    : null,
               ),
-              onSubmitted: (_) => _addComment(),
-            ),
-          ),
-          IconButton(
-            icon: SvgPicture.asset(
-              'assets/icons/send.svg',
-              width: 24,
-              height: 24,
-              colorFilter: ColorFilter.mode(SparrowColors.primary, BlendMode.srcIn),
-            ),
-            onPressed: _addComment,
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _commentController,
+                  style: const TextStyle(color: SparrowColors.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: 'Add a comment...',
+                    hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  onChanged: _onCommentTextChanged,
+                  onSubmitted: (_) => _addComment(),
+                ),
+              ),
+              IconButton(
+                icon: SvgPicture.asset(
+                  'assets/icons/send.svg',
+                  width: 24,
+                  height: 24,
+                  colorFilter: ColorFilter.mode(SparrowColors.primary, BlendMode.srcIn),
+                ),
+                onPressed: _addComment,
+              ),
+            ],
           ),
         ],
       ),
