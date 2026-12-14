@@ -47,6 +47,7 @@ void main() {
       expect(SparrowConstants.routeSplash, '/splash');
       expect(SparrowConstants.routeLogin, '/login');
       expect(SparrowConstants.routeRegister, '/register');
+      expect(SparrowConstants.routeVerifyEmail, '/verify-email');
     });
 
     test('navigation routes are defined', () {

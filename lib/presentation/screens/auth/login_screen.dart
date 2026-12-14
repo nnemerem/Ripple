@@ -53,15 +53,24 @@ class _LoginScreenState extends State<LoginScreen> {
         );
       }
     } on AuthException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.message),
-            backgroundColor: SparrowColors.error,
-            behavior: SnackBarBehavior.floating,
-          ),
+      if (!mounted) return;
+      final authMessage = e.message.toLowerCase();
+      if (authMessage.contains('email not confirmed') ||
+          authMessage.contains('email_not_confirmed') ||
+          authMessage.contains('confirm your email')) {
+        context.go(
+          SparrowConstants.routeVerifyEmail,
+          extra: _emailController.text.trim().toLowerCase(),
         );
+        return;
       }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: SparrowColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

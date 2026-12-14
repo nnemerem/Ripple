@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
 import 'package:sparrow/presentation/screens/auth/login_screen.dart';
 import 'package:sparrow/presentation/screens/auth/register_screen.dart';
+import 'package:sparrow/presentation/screens/auth/verify_email_screen.dart';
 import 'package:sparrow/presentation/screens/auth/splash_screen.dart';
 import 'package:sparrow/presentation/screens/feed/feed_screen.dart';
 import 'package:sparrow/presentation/screens/reels/reels_screen.dart';
@@ -64,6 +65,13 @@ final GoRouter appRouter = GoRouter(
       path: SparrowConstants.routeRegister,
       name: 'register',
       builder: (context, state) => const RegisterScreen(),
+    ),
+    GoRoute(
+      path: SparrowConstants.routeVerifyEmail,
+      name: 'verify-email',
+      builder: (context, state) => VerifyEmailScreen(
+        email: state.extra as String? ?? '',
+      ),
     ),
 
     // Main shell with bottom navigation

@@ -20,6 +20,7 @@ class SparrowConstants {
   static const String routeSplash = '/splash';
   static const String routeLogin = '/login';
   static const String routeRegister = '/register';
+  static const String routeVerifyEmail = '/verify-email';
   static const String routeHome = '/';
   static const String routeFeed = '/feed';
   static const String routeReels = '/reels';

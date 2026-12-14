@@ -50,15 +50,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
       if (!mounted) return;
       if (response.session == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Account created. Check your email to confirm it, then log in.'),
-            behavior: SnackBarBehavior.floating,
-            action: SnackBarAction(
-              label: 'Resend',
-              onPressed: _resendConfirmation,
-            ),
-          ),
+        context.go(
+          SparrowConstants.routeVerifyEmail,
+          extra: _emailController.text.trim().toLowerCase(),
         );
         return;
       }
@@ -97,39 +91,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
       }
-    }
-  }
-
-  Future<void> _resendConfirmation() async {
-    final email = _emailController.text.trim().toLowerCase();
-    if (email.isEmpty) return;
-    try {
-      await SupabaseService().resendSignUpConfirmation(email);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('A new confirmation email has been sent.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } on AuthException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: SparrowColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not resend confirmation. Check your connection and retry.'),
-          backgroundColor: SparrowColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
     }
   }
 
