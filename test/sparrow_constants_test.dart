@@ -23,6 +23,7 @@ void main() {
       expect(SparrowConstants.tableReels, isNotEmpty);
       expect(SparrowConstants.tableFollows, isNotEmpty);
       expect(SparrowConstants.tableFollowRequests, 'follow_requests');
+      expect(SparrowConstants.tableCloseFriends, 'close_friends');
       expect(SparrowConstants.tableCommentTypingIndicators, 'comment_typing_indicators');
       expect(SparrowConstants.routeFollowRequests, '/profile/follow-requests');
       expect(SparrowConstants.tableChirpComments, isNotEmpty);
@@ -65,6 +66,7 @@ void main() {
     test('privacy and safety routes are defined', () {
       expect(SparrowConstants.routeHiddenWords, '/profile/hidden-words');
       expect(SparrowConstants.routeCommentFilters, '/profile/comment-filters');
+      expect(SparrowConstants.routeCloseFriends, '/profile/close-friends');
     });
 
     test('legal routes are defined', () {

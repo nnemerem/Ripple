@@ -395,6 +395,48 @@ class SupabaseService {
         .eq('target_id', userId);
   }
 
+  Future<List<String>> getCloseFriendIds() async {
+    final userId = currentUser?.id;
+    if (userId == null) return const [];
+    final rows = await client
+        .from(SparrowConstants.tableCloseFriends)
+        .select('friend_id')
+        .eq('user_id', userId);
+    return (rows as List)
+        .map((row) => row['friend_id'] as String?)
+        .whereType<String>()
+        .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> getFollowingProfiles() async {
+    final userId = currentUser?.id;
+    if (userId == null) return const [];
+    final rows = await client
+        .from(SparrowConstants.tableFollows)
+        .select('following:profiles!follows_following_id_fkey(id, username, display_name, avatar_url)')
+        .eq('follower_id', userId)
+        .order('created_at', ascending: false);
+    return (rows as List)
+        .map((row) => row['following'])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+  }
+
+  Future<void> setCloseFriend(String friendId, bool isCloseFriend) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to manage Close Friends.');
+    if (friendId == userId) throw ArgumentError('You cannot add yourself.');
+    if (isCloseFriend) {
+      await client.from(SparrowConstants.tableCloseFriends).upsert({
+        'user_id': userId,
+        'friend_id': friendId,
+      }, onConflict: 'user_id,friend_id', ignoreDuplicates: true);
+    } else {
+      await client.from(SparrowConstants.tableCloseFriends)
+          .delete().eq('user_id', userId).eq('friend_id', friendId);
+    }
+  }
+
   Future<void> removeFollower(String followerId) async {
     final userId = currentUser?.id;
     if (userId == null) throw StateError('Sign in to manage followers.');

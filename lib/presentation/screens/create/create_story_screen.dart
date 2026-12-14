@@ -24,6 +24,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
   bool _isInitialized = false;
   bool _isVideo = false;
   bool _isPosting = false;
+  bool _closeFriendsOnly = false;
 
   // Story editor state
   List<StoryElement> _elements = [];
@@ -248,6 +249,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
         'media_url': mediaUrl,
         'thumbnail_url': thumbnailUrl,
         'media_type': _isVideo ? 'video' : 'image',
+        'audience': _closeFriendsOnly ? 'close_friends' : 'everyone',
         'caption': _textContent,
         'background_color': _backgroundColor.value.toRadixString(16),
         'elements': _elements.map((e) => e.toJson()).toList(),
@@ -528,6 +530,27 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
                 onTap: _addQuestion,
               ),
             ],
+          ),
+        ),
+        Positioned(
+          bottom: 22,
+          left: 20,
+          right: 20,
+          child: Center(
+            child: ChoiceChip(
+              selected: _closeFriendsOnly,
+              onSelected: (value) => setState(() => _closeFriendsOnly = value),
+              avatar: Icon(
+                _closeFriendsOnly ? Icons.favorite : Icons.public,
+                size: 18,
+                color: _closeFriendsOnly ? const Color(0xFF4CAF50) : Colors.white,
+              ),
+              label: Text(_closeFriendsOnly ? 'Close Friends only' : 'Your followers'),
+              backgroundColor: Colors.black.withValues(alpha: 0.7),
+              selectedColor: Colors.green.withValues(alpha: 0.25),
+              labelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+              side: BorderSide(color: _closeFriendsOnly ? Colors.green : Colors.white54),
+            ),
           ),
         ),
       ],
