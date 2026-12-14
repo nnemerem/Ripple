@@ -117,7 +117,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     } else if (type == 'follow' ||
         type == 'follow_request_accepted' ||
         type == 'mention' ||
-        type == 'tag') {
+        type == 'tag' ||
+        type == 'story_reaction') {
       final username = data['target_username'] as String?;
       if (username != null && username.isNotEmpty) {
         context.go('/user/$username');
@@ -185,6 +186,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'flutter':
       case 'post_like':
       case 'reel_like':
+      case 'story_reaction':
         return 'assets/icons/heart_filled.svg';
       case 'follow':
       case 'follow_request':
@@ -209,6 +211,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'flutter':
       case 'post_like':
       case 'reel_like':
+      case 'story_reaction':
         return SparrowColors.rose;
       case 'follow':
       case 'follow_request':

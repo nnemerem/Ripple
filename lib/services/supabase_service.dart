@@ -1773,8 +1773,40 @@ class SupabaseService {
     return List<Map<String, dynamic>>.from(response);
   }
 
-  /// Reply to a story. Creates a DM conversation with the story owner
-  /// and sends the reply as the first message, then notifies the owner.
+  /// Send a quick emoji reaction to a story and notify its owner.
+  Future<void> reactToStory({
+    required String storyId,
+    required String ownerId,
+    required String emoji,
+  }) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to react to stories.');
+    if (userId == ownerId) return;
+    await client.from(SparrowConstants.tableStoryReactions).upsert({
+      'story_id': storyId,
+      'user_id': userId,
+      'emoji': emoji,
+      'created_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'story_id,user_id');
+
+    try {
+      final profile = await getProfile(userId);
+      final username = profile?['username'] as String?;
+      if (username != null) {
+        await createNotification(
+          targetUserId: ownerId,
+          type: 'story_reaction',
+          title: '@$username',
+          body: 'reacted $emoji to your story',
+          data: {'actor_id': userId, 'story_id': storyId, 'emoji': emoji},
+        );
+      }
+    } catch (_) {
+      // Reaction is persisted; notification is best effort.
+    }
+  }
+
+  /// Reply to a story by sending it to the owner's DM inbox.
   Future<void> createStoryReply({
     required String storyId,
     required String content,

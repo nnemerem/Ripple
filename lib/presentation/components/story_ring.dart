@@ -197,6 +197,7 @@ class _StoryViewerState extends State<StoryViewer>
   static const Duration _videoFallback = Duration(seconds: 5);
   final Map<int, Duration> _videoDurations = {};
   final Map<int, bool> _viewedPages = {};
+  final Set<String> _reactedStoryIds = {};
 
   late final List<Map<String, dynamic>> _flat;
   late final List<int> _groupStart;
@@ -499,6 +500,43 @@ class _StoryViewerState extends State<StoryViewer>
               child: _buildStoryHeader(currentStory, ownUserId, storyOwnerId),
             ),
 
+            // Quick story reactions
+            if (storyOwnerId != null &&
+                storyOwnerId != ownUserId &&
+                widget.currentUserId != null)
+              Positioned(
+                bottom: 108,
+                left: 16,
+                right: 16,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: ['❤️', '😂', '😍', '😮', '😢', '🔥', '👏', '🫶'].map((emoji) {
+                      final storyId = _flat[_flatIndex]['id'] as String?;
+                      final reacted = storyId != null && _reactedStoryIds.contains(storyId);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: Material(
+                          color: reacted
+                              ? SparrowColors.primary.withValues(alpha: 0.35)
+                              : Colors.black.withValues(alpha: 0.45),
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () => _reactToStory(_flat[_flatIndex], emoji),
+                            child: Padding(
+                              padding: const EdgeInsets.all(9),
+                              child: Text(emoji, style: const TextStyle(fontSize: 21)),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+
             // Reply input bar (bottom, only for non-own stories)
             if (storyOwnerId != null && storyOwnerId != ownUserId)
               Positioned(
@@ -698,6 +736,38 @@ class _StoryViewerState extends State<StoryViewer>
       return timeago.format(dateTime, locale: 'en_short');
     } catch (e) {
       return '';
+    }
+  }
+
+  Future<void> _reactToStory(Map<String, dynamic> story, String emoji) async {
+    final storyId = story['id'] as String?;
+    final ownerId = story['user_id'] as String?;
+    if (storyId == null || ownerId == null || widget.currentUserId == null) return;
+    try {
+      await SupabaseService().reactToStory(
+        storyId: storyId,
+        ownerId: ownerId,
+        emoji: emoji,
+      );
+      if (mounted) {
+        setState(() => _reactedStoryIds.add(storyId));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Reaction $emoji sent'),
+            duration: const Duration(seconds: 1),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not send reaction: $error'),
+            backgroundColor: SparrowColors.error,
+          ),
+        );
+      }
     }
   }
 
