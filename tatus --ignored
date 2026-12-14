@@ -1,0 +1,55 @@
+[33mcommit aa094d89e9782b8f2126283a540c1169d2a259a4[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32marena/0c0fc6e7-ripple[m[33m, [m[1;31morigin/arena/0c0fc6e7-ripple[m[33m)[m
+Author: jasonjeremiah <jasonjeremiah201022@gmail.com>
+Date:   Mon Dec 14 14:37:51 2026 +0100
+
+    😁
+
+ assets/dictionary/chrono_nova_lexicon.txt | 15019 [32m++++++++++++++++++++++++++++[m
+ 1 file changed, 15019 insertions(+)
+
+[33mcommit 9de8672f33765e998cf12a2ce616d5a8125fdf22[m[33m ([m[1;31mupstream/arena/0c0fc6e7-ripple[m[33m, [m[1;31mjade/arena/0c0fc6e7-ripple[m[33m)[m
+Author: nnemerem <345816244+nnemerem@users.noreply.github.com>
+Date:   Mon Dec 14 10:44:19 2026 +0000
+
+    Harden Chirp drafts and composition workflow
+    
+    Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+
+ docs/INSTAGRAM_PARITY.md                           |   2 [32m+[m[31m-[m
+ lib/core/services/chirp_draft_service.dart         |  73 [32m+++++[m[31m--[m
+ .../screens/create/create_chirp_screen.dart        | 212 [32m+++++++++++++++++++[m[31m--[m
+ 3 files changed, 250 insertions(+), 37 deletions(-)
+
+[33mcommit 8559ba1663f585cdbd9f641b9056f96717dffec0[m
+Author: nnemerem <345816244+nnemerem@users.noreply.github.com>
+Date:   Mon Dec 14 10:40:26 2026 +0000
+
+    Add owner editing for published chirps
+    
+    Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+
+ docs/INSTAGRAM_PARITY.md                           |   2 [32m+[m[31m-[m
+ .../screens/chirp/chirp_detail_screen.dart         | 150 [32m+++++++++++++++++++++[m
+ 2 files changed, 151 insertions(+), 1 deletion(-)
+
+[33mcommit a3209f37bc12a39097e372d493024d053b5082f0[m
+Author: nnemerem <345816244+nnemerem@users.noreply.github.com>
+Date:   Mon Dec 14 10:39:00 2026 +0000
+
+    Add local Chirp drafts and video selection
+    
+    Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+
+ docs/INSTAGRAM_PARITY.md                           |   2 [32m+[m[31m-[m
+ lib/core/services/chirp_draft_service.dart         |  95 [32m+++++++++++[m
+ .../screens/create/create_chirp_screen.dart        | 174 [32m++++++++++++++++++++[m[31m-[m
+ 3 files changed, 268 insertions(+), 3 deletions(-)
+
+[33mcommit fcf8c763030bd24504386c9cba0e8eb9562479ee[m
+Author: nnemerem <345816244+nnemerem@users.noreply.github.com>
+Date:   Mon Dec 14 10:35:58 2026 +0000
+
+    Expose Chirp alt text in detail view
+
+ .../screens/chirp/chirp_detail_screen.dart         | 27 [32m++++++++++++++[m[31m--------[m
+ 1 file changed, 18 insertions(+), 9 deletions(-)
