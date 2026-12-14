@@ -77,6 +77,8 @@ class SparrowConstants {
   static const String tableFollows = 'follows';
   static const String tableFollowRequests = 'follow_requests';
   static const String tableCloseFriends = 'close_friends';
+  static const String tableFavoriteAccounts = 'favorite_accounts';
+  static const String routeFavorites = '/profile/favorites';
   static const String routeCloseFriends = '/profile/close-friends';
   static const String tableChirpComments = 'post_comments';
   static const String tableReelComments = 'reel_comments';

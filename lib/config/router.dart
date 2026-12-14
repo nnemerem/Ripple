@@ -40,6 +40,7 @@ import 'package:sparrow/presentation/screens/profile/blocked_accounts_screen.dar
 import 'package:sparrow/presentation/screens/profile/restricted_accounts_screen.dart';
 import 'package:sparrow/presentation/screens/profile/follow_requests_screen.dart';
 import 'package:sparrow/presentation/screens/profile/close_friends_screen.dart';
+import 'package:sparrow/presentation/screens/profile/favorite_accounts_screen.dart';
 import 'package:sparrow/presentation/screens/notifications/notification_preferences_screen.dart';
 import 'package:sparrow/presentation/screens/profile/deactivate_account_screen.dart';
 import 'package:sparrow/presentation/screens/profile/delete_account_screen.dart';
@@ -198,6 +199,11 @@ final GoRouter appRouter = GoRouter(
                   path: 'close-friends',
                   name: 'close-friends',
                   builder: (context, state) => const CloseFriendsScreen(),
+                ),
+                GoRoute(
+                  path: 'favorites',
+                  name: 'favorites',
+                  builder: (context, state) => const FavoriteAccountsScreen(),
                 ),
                 GoRoute(
                   path: 'notification-preferences',

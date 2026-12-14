@@ -482,6 +482,34 @@ class SupabaseService {
         .eq('target_id', userId);
   }
 
+  Future<List<String>> getFavoriteAccountIds() async {
+    final userId = currentUser?.id;
+    if (userId == null) return const [];
+    final rows = await client
+        .from(SparrowConstants.tableFavoriteAccounts)
+        .select('favorite_id')
+        .eq('user_id', userId);
+    return (rows as List)
+        .map((row) => row['favorite_id'] as String?)
+        .whereType<String>()
+        .toList();
+  }
+
+  Future<void> setFavoriteAccount(String accountId, bool isFavorite) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to manage Favorites.');
+    if (accountId == userId) throw ArgumentError('You cannot favorite yourself.');
+    if (isFavorite) {
+      await client.from(SparrowConstants.tableFavoriteAccounts).upsert({
+        'user_id': userId,
+        'favorite_id': accountId,
+      }, onConflict: 'user_id,favorite_id', ignoreDuplicates: true);
+    } else {
+      await client.from(SparrowConstants.tableFavoriteAccounts)
+          .delete().eq('user_id', userId).eq('favorite_id', accountId);
+    }
+  }
+
   Future<List<String>> getCloseFriendIds() async {
     final userId = currentUser?.id;
     if (userId == null) return const [];

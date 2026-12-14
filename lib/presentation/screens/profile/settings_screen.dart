@@ -149,6 +149,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: () => context.go(SparrowConstants.routeCloseFriends),
                 ),
                 _SettingsTile(
+                  iconAsset: 'assets/icons/star.svg',
+                  title: 'Favorites',
+                  subtitle: 'Prioritize posts from selected accounts',
+                  onTap: () => context.go(SparrowConstants.routeFavorites),
+                ),
+                _SettingsTile(
                   iconAsset: 'assets/icons/person_remove.svg',
                   title: 'Restricted Accounts',
                   subtitle: 'Accounts you have restricted',

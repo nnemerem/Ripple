@@ -34,6 +34,7 @@ class _FeedScreenState extends State<FeedScreen>
   int _postsPage = 0;
   static const int _postsPerPage = 10;
   int _unreadNotifications = 0;
+  String _feedMode = 'following';
 
   @override
   void initState() {
@@ -242,6 +243,32 @@ class _FeedScreenState extends State<FeedScreen>
         return;
       }
 
+      final Set<String> accountIds;
+      if (_feedMode == 'favorites') {
+        accountIds = (await SupabaseService().getFavoriteAccountIds()).toSet();
+      } else {
+        final follows = await SupabaseService().client
+            .from(SparrowConstants.tableFollows)
+            .select('following_id')
+            .eq('follower_id', currentUserId);
+        accountIds = (follows as List)
+            .map((row) => row['following_id'] as String?)
+            .whereType<String>()
+            .toSet()
+          ..add(currentUserId);
+      }
+
+      if (accountIds.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _chirps = [];
+            _hasMorePosts = false;
+            _isLoadingPosts = false;
+          });
+        }
+        return;
+      }
+
       final response = await SupabaseService().client
           .from(SparrowConstants.tableChirps)
           .select('''
@@ -249,12 +276,19 @@ class _FeedScreenState extends State<FeedScreen>
             profiles:user_id (id, username, display_name, avatar_url),
             flutters:post_likes (count),
             comments:post_comments (count),
-            is_liked:post_likes!inner (user_id)
+            is_liked:post_likes (user_id)
           ''')
+          .inFilter('user_id', accountIds.toList())
           .order('created_at', ascending: false)
           .range(_postsPage * _postsPerPage, (_postsPage + 1) * _postsPerPage - 1);
 
       final newPosts = List<Map<String, dynamic>>.from(response);
+      for (final post in newPosts) {
+        final likes = post['is_liked'] as List<dynamic>? ?? const [];
+        post['is_liked'] = likes
+            .where((like) => like is Map && like['user_id'] == currentUserId)
+            .toList();
+      }
 
       if (mounted) {
         setState(() {
@@ -285,6 +319,46 @@ class _FeedScreenState extends State<FeedScreen>
   Future<void> _onRefresh() async {
     await _loadPosts(refresh: true);
     await _loadStories();
+  }
+
+  void _setFeedMode(String mode) {
+    if (_feedMode == mode) return;
+    setState(() {
+      _feedMode = mode;
+      _chirps = [];
+      _postsPage = 0;
+      _hasMorePosts = true;
+    });
+    _loadPosts(refresh: true);
+  }
+
+  Widget _buildFeedModeSelector() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Row(
+        children: [
+          ChoiceChip(
+            label: const Text('Following'),
+            selected: _feedMode == 'following',
+            onSelected: (_) => _setFeedMode('following'),
+          ),
+          const SizedBox(width: 8),
+          ChoiceChip(
+            avatar: const Icon(Icons.star_rounded, size: 17, color: Color(0xFFFFB400)),
+            label: const Text('Favorites'),
+            selected: _feedMode == 'favorites',
+            onSelected: (_) => _setFeedMode('favorites'),
+          ),
+          const Spacer(),
+          if (_feedMode == 'favorites')
+            IconButton(
+              tooltip: 'Manage Favorites',
+              onPressed: () => context.go(SparrowConstants.routeFavorites),
+              icon: const Icon(Icons.tune),
+            ),
+        ],
+      ),
+    );
   }
 
   void _onFlutterChirp(String chirpId, bool currentlyFluttered) {
@@ -550,6 +624,9 @@ class _FeedScreenState extends State<FeedScreen>
             else if (_storyUsers.isNotEmpty)
               SliverToBoxAdapter(child: _buildStoriesBar()),
 
+            // Following / Favorites feed switcher
+            SliverToBoxAdapter(child: _buildFeedModeSelector()),
+
             // Posts feed
             _chirps.isEmpty && !_isLoadingPosts
                 ? SliverFillRemaining(
@@ -789,14 +866,16 @@ class _FeedScreenState extends State<FeedScreen>
             ),
             const SizedBox(height: 24),
             Text(
-              'No posts yet',
+              _feedMode == 'favorites' ? 'No Favorites posts yet' : 'No posts yet',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 color: SparrowColors.textPrimary,
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              'Follow people to see their posts here',
+              _feedMode == 'favorites'
+                  ? 'Add accounts to Favorites to see their posts here.'
+                  : 'Follow people to see their posts here',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: SparrowColors.textSecondary,
@@ -804,9 +883,13 @@ class _FeedScreenState extends State<FeedScreen>
             ),
             const SizedBox(height: 24),
             ElevatedButton.icon(
-              onPressed: () => context.go(SparrowConstants.routeExplore),
+              onPressed: () => context.go(
+                _feedMode == 'favorites'
+                    ? SparrowConstants.routeFavorites
+                    : SparrowConstants.routeExplore,
+              ),
               icon: SvgPicture.asset('assets/icons/search.svg', width: 20, height: 20),
-              label: const Text('Explore People'),
+              label: Text(_feedMode == 'favorites' ? 'Manage Favorites' : 'Explore People'),
             ),
           ],
         ),
