@@ -15,6 +15,7 @@ import 'package:sparrow/presentation/components/share_sheet.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
 import 'package:sparrow/core/utils/reel_accessibility.dart';
 import 'package:sparrow/core/utils/reel_playback_speed.dart';
+import 'package:sparrow/core/utils/comment_filter.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
 const List<String> _reactionEmojis = [
@@ -47,6 +48,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
   bool _isLoading = true;
   bool _isLoadingComments = false;
   final TextEditingController _commentController = TextEditingController();
+  final TextEditingController _commentSearchController = TextEditingController();
   final FocusNode _commentFocusNode = FocusNode();
   StreamSubscription<List<Map<String, dynamic>>>? _commentTypingSubscription;
   Timer? _commentTypingTimer;
@@ -198,6 +200,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
     _stopCommentTyping();
     _commentFocusNode.dispose();
     _commentController.dispose();
+    _commentSearchController.dispose();
     for (final c in _replyControllers.values) c.dispose();
     _controller.dispose();
     super.dispose();
@@ -1452,6 +1455,10 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
   }
 
   Widget _buildCommentsPanel() {
+    final visibleComments = filterComments(
+      _topLevelComments,
+      query: _commentSearchController.text,
+    );
     return Container(
       height: 350,
       decoration: BoxDecoration(
@@ -1503,6 +1510,35 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
           ),
 
           const Divider(height: 1, color: SparrowColors.divider),
+          if (_topLevelComments.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+              child: TextField(
+                controller: _commentSearchController,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Search comments or people',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: _commentSearchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear comment search',
+                          onPressed: () {
+                            _commentSearchController.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: SparrowColors.surfaceVariant,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
 
           // Comments list
           Expanded(
@@ -1517,11 +1553,20 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
                           ),
                         ),
                       )
-                    : ListView.builder(
+                    : visibleComments.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No comments match your search',
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: SparrowColors.textSecondary,
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
                         padding: const EdgeInsets.all(16),
-                        itemCount: _topLevelComments.length,
+                        itemCount: visibleComments.length,
                         itemBuilder: (context, index) {
-                          final comment = _topLevelComments[index];
+                          final comment = visibleComments[index];
                           final commentProfile = comment['profiles'] as Map<String, dynamic>?;
                           return _buildComment(comment, commentProfile);
                         },
