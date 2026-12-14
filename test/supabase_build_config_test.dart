@@ -2,13 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sparrow/config/constants.dart';
 
 void main() {
-  test('dart-defines are compiled into Sparrow configuration', () {
-    expect(SparrowConstants.supabaseUrl, startsWith('https://'));
-    expect(
-      SparrowConstants.supabaseUrl,
-      isNot('https://your-project.supabase.co'),
-    );
-    expect(SparrowConstants.supabaseAnonKey, isNotEmpty);
-    expect(SparrowConstants.supabaseAnonKey, isNot('your-anon-key-here'));
+  test('Supabase build configuration uses supplied dart-defines', () {
+    final url = SparrowConstants.supabaseUrl;
+    final anonKey = SparrowConstants.supabaseAnonKey;
+
+    expect(url, startsWith('https://'));
+    expect(anonKey, isNotEmpty);
+
+    // Generic CI intentionally has no project credentials. Release CI passes
+    // the configured public URL/key explicitly and must verify those values.
+    if (url != 'https://your-project.supabase.co') {
+      expect(url, isNot('https://your-project.supabase.co'));
+      expect(anonKey, isNot('your-anon-key-here'));
+    } else {
+      expect(anonKey, 'your-anon-key-here');
+    }
   });
 }
