@@ -197,6 +197,11 @@ class _StoryViewerState extends State<StoryViewer>
   static const Duration _videoFallback = Duration(seconds: 5);
   final Map<int, Duration> _videoDurations = {};
   final Map<int, bool> _viewedPages = {};
+  final Map<String, List<int>> _pollVoteCounts = {};
+  final Map<String, int> _myPollVotes = {};
+  final Set<String> _loadedPollKeys = {};
+  final Map<String, List<Map<String, dynamic>>> _questionResponses = {};
+  final Set<String> _loadedQuestionKeys = {};
   final Set<String> _reactedStoryIds = {};
 
   late final List<Map<String, dynamic>> _flat;
@@ -222,6 +227,7 @@ class _StoryViewerState extends State<StoryViewer>
     _pageController = PageController(initialPage: _flatIndex);
     _createProgressController();
     _markViewed(_flatIndex);
+    _loadStoryPollResults(_flat[_flatIndex]);
     _progressController.forward().then((_) {
       if (!_isPaused && mounted) _nextPage();
     });
@@ -255,6 +261,88 @@ class _StoryViewerState extends State<StoryViewer>
     );
   }
 
+  String _pollKey(String storyId, int elementIndex) => '$storyId:$elementIndex';
+
+  Future<void> _loadStoryPollResults(Map<String, dynamic> story) async {
+    final storyId = story['id'] as String?;
+    final elementsJson = story['elements'] as List?;
+    if (storyId == null || elementsJson == null) return;
+    final userId = widget.currentUserId;
+    for (var index = 0; index < elementsJson.length; index++) {
+      final element = StoryElement.fromJson(elementsJson[index]);
+      final key = _pollKey(storyId, index);
+      final poll = element.poll;
+      if (poll != null && _loadedPollKeys.add(key)) {
+        try {
+          final rows = await SupabaseService().getStoryPollVotes(storyId, index);
+          final counts = List<int>.filled(poll.options.length, 0);
+          for (final row in rows) {
+            final option = row['option_index'] as int?;
+            if (option != null && option >= 0 && option < counts.length) counts[option]++;
+            if (row['user_id'] == userId && option != null) _myPollVotes[key] = option;
+          }
+          if (mounted) setState(() => _pollVoteCounts[key] = counts);
+        } catch (_) {
+          // Story can still be viewed if the poll migration is not deployed.
+        }
+      }
+
+      if (element.question != null && _loadedQuestionKeys.add(key)) {
+        try {
+          final responses = await SupabaseService().getStoryQuestionResponses(storyId, index);
+          if (mounted) setState(() => _questionResponses[key] = responses);
+        } catch (_) {
+          // Question stickers remain viewable if the response migration is pending.
+        }
+      }
+    }
+  }
+
+  Future<void> _voteOnStoryPoll({
+    required Map<String, dynamic> story,
+    required int elementIndex,
+    required int optionIndex,
+  }) async {
+    final storyId = story['id'] as String?;
+    if (storyId == null || widget.currentUserId == null) return;
+    final key = _pollKey(storyId, elementIndex);
+    final previous = _myPollVotes[key];
+    final elements = story['elements'] as List? ?? const [];
+    if (elementIndex < 0 || elementIndex >= elements.length) return;
+    final poll = StoryElement.fromJson(elements[elementIndex]).poll;
+    if (poll == null) return;
+    final counts = List<int>.from(
+      _pollVoteCounts[key] ?? List<int>.filled(poll.options.length, 0),
+    );
+    if (optionIndex < 0 || optionIndex >= counts.length || previous == optionIndex) return;
+    if (previous != null && counts[previous] > 0) counts[previous]--;
+    counts[optionIndex]++;
+    setState(() {
+      _myPollVotes[key] = optionIndex;
+      _pollVoteCounts[key] = counts;
+    });
+    try {
+      await SupabaseService().castStoryPollVote(
+        storyId: storyId,
+        elementIndex: elementIndex,
+        optionIndex: optionIndex,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _myPollVotes.remove(key);
+        if (previous != null) _myPollVotes[key] = previous;
+        final rollback = List<int>.from(_pollVoteCounts[key] ?? counts);
+        if (rollback[optionIndex] > 0) rollback[optionIndex]--;
+        if (previous != null) rollback[previous]++;
+        _pollVoteCounts[key] = rollback;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not submit poll vote: $error')),
+      );
+    }
+  }
+
   void _markViewed(int flatIndex) {
     if (flatIndex < 0 || flatIndex >= _totalPages) return;
     if (_viewedPages[flatIndex] == true) return;
@@ -280,6 +368,7 @@ class _StoryViewerState extends State<StoryViewer>
   void _onPageChanged(int page) {
     setState(() => _flatIndex = page);
     _markViewed(page);
+    _loadStoryPollResults(_flat[page]);
     _restartProgress();
   }
 
@@ -412,20 +501,39 @@ class _StoryViewerState extends State<StoryViewer>
                       ),
 
                     // Sticker overlays (polls, questions, text)
-                    ...elements.map((element) {
+                    ...elements.asMap().entries.map((entry) {
+                      final elementIndex = entry.key;
+                      final element = entry.value;
+                      final storyId = story['id'] as String? ?? '';
+                      final pollKey = _pollKey(storyId, elementIndex);
                       return Positioned(
                         left: element.position.dx.clamp(0, MediaQuery.of(context).size.width - 200),
                         top: element.position.dy.clamp(0, MediaQuery.of(context).size.height - 200),
                         child: _StickerOverlay(
                           element: element,
-                          onPollVote: (pollIndex) {
-                            // Handle poll vote — best effort, server tracks properly
-                            setState(() {});
-                          },
-                          onQuestionResponse: (response) {
-                            // Handle question response — opens reply input
-                            _showReplyInput(story, storyOwnerId ?? '');
-                          },
+                          selectedPollOption: _myPollVotes[pollKey],
+                          pollVoteCounts: _pollVoteCounts[pollKey],
+                          questionResponseCount: storyOwnerId == ownUserId
+                              ? _questionResponses[pollKey]?.length ?? 0
+                              : 0,
+                          onPollVote: (optionIndex) => _voteOnStoryPoll(
+                            story: story,
+                            elementIndex: elementIndex,
+                            optionIndex: optionIndex,
+                          ),
+                          onQuestionResponse: storyOwnerId == ownUserId
+                              ? (_) => _showQuestionResponses(
+                                    element.question?.prompt ?? 'Story question',
+                                    _questionResponses[pollKey] ?? const [],
+                                  )
+                              : storyOwnerId != null
+                                  ? (_) => _showQuestionResponse(
+                                        story,
+                                        storyOwnerId,
+                                        elementIndex,
+                                        element.question?.prompt ?? 'Story question',
+                                      )
+                                  : null,
                         ),
                       );
                     }),
@@ -739,6 +847,140 @@ class _StoryViewerState extends State<StoryViewer>
     }
   }
 
+  void _showQuestionResponses(
+    String prompt,
+    List<Map<String, dynamic>> responses,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.55,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                child: Column(
+                  children: [
+                    Text('Responses', style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    Text(prompt, textAlign: TextAlign.center, style: TextStyle(color: SparrowColors.textSecondary)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: responses.isEmpty
+                    ? Center(child: Text('No answers yet', style: TextStyle(color: SparrowColors.textSecondary)))
+                    : ListView.separated(
+                        itemCount: responses.length,
+                        separatorBuilder: (context, index) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final response = responses[index];
+                          final profile = Map<String, dynamic>.from(response['responder'] as Map? ?? const {});
+                          final username = profile['username'] as String? ?? 'Sparrow user';
+                          final avatar = profile['avatar_url'] as String?;
+                          return ListTile(
+                            leading: CircleAvatar(
+                              backgroundImage: avatar == null || avatar.isEmpty ? null : CachedNetworkImageProvider(avatar),
+                              child: avatar == null || avatar.isEmpty ? Text(username.isEmpty ? '?' : username.substring(0, 1).toUpperCase()) : null,
+                            ),
+                            title: Text(profile['display_name'] as String? ?? username),
+                            subtitle: Text(response['response'] as String? ?? ''),
+                            trailing: Text(
+                              timeago.format(DateTime.tryParse(response['created_at'] as String? ?? '') ?? DateTime.now()),
+                              style: TextStyle(color: SparrowColors.textTertiary, fontSize: 11),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showQuestionResponse(
+    Map<String, dynamic> story,
+    String ownerId,
+    int elementIndex,
+    String prompt,
+  ) {
+    final userId = widget.currentUserId;
+    final storyId = story['id'] as String?;
+    if (userId == null || userId == ownerId || storyId == null) return;
+    final controller = TextEditingController();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          decoration: BoxDecoration(
+            color: SparrowColors.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(prompt, style: Theme.of(sheetContext).textTheme.titleMedium),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  maxLength: 500,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    hintText: 'Write your answer…',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    onPressed: () async {
+                      final answer = controller.text.trim();
+                      if (answer.isEmpty) return;
+                      try {
+                        await SupabaseService().submitStoryQuestionResponse(
+                          storyId: storyId,
+                          elementIndex: elementIndex,
+                          ownerId: ownerId,
+                          response: answer,
+                        );
+                        if (sheetContext.mounted) Navigator.pop(sheetContext);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Answer sent to the story owner')),
+                          );
+                        }
+                      } catch (error) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Could not send answer: $error')),
+                          );
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.send),
+                    label: const Text('Send answer'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ).whenComplete(controller.dispose);
+  }
+
   Future<void> _reactToStory(Map<String, dynamic> story, String emoji) async {
     final storyId = story['id'] as String?;
     final ownerId = story['user_id'] as String?;
@@ -1018,11 +1260,17 @@ class _StickerOverlay extends StatelessWidget {
   final StoryElement element;
   final void Function(int pollIndex)? onPollVote;
   final void Function(String response)? onQuestionResponse;
+  final int? selectedPollOption;
+  final List<int>? pollVoteCounts;
+  final int questionResponseCount;
 
   const _StickerOverlay({
     required this.element,
     this.onPollVote,
     this.onQuestionResponse,
+    this.selectedPollOption,
+    this.pollVoteCounts,
+    this.questionResponseCount = 0,
   });
 
   @override
@@ -1031,12 +1279,15 @@ class _StickerOverlay extends StatelessWidget {
       return _PollOverlay(
         poll: element.poll!,
         onVote: onPollVote,
+        selectedIndex: selectedPollOption,
+        voteCounts: pollVoteCounts,
       );
     }
     if (element.question != null) {
       return _QuestionOverlay(
         question: element.question!,
         onResponse: onQuestionResponse,
+        responseCount: questionResponseCount,
       );
     }
     // Text element
@@ -1060,8 +1311,15 @@ class _StickerOverlay extends StatelessWidget {
 class _PollOverlay extends StatefulWidget {
   final StoryPoll poll;
   final void Function(int)? onVote;
+  final int? selectedIndex;
+  final List<int>? voteCounts;
 
-  const _PollOverlay({required this.poll, this.onVote});
+  const _PollOverlay({
+    required this.poll,
+    this.onVote,
+    this.selectedIndex,
+    this.voteCounts,
+  });
 
   @override
   State<_PollOverlay> createState() => _PollOverlayState();
@@ -1071,7 +1329,21 @@ class _PollOverlayState extends State<_PollOverlay> {
   int? _selectedIndex;
 
   @override
+  void initState() {
+    super.initState();
+    _selectedIndex = widget.selectedIndex;
+  }
+
+  @override
+  void didUpdateWidget(covariant _PollOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _selectedIndex = widget.selectedIndex;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final voteCounts = widget.voteCounts ?? List<int>.filled(widget.poll.options.length, 0);
+    final totalVotes = voteCounts.fold<int>(0, (total, count) => total + count);
     return Container(
       width: 220,
       padding: const EdgeInsets.all(12),
@@ -1096,9 +1368,9 @@ class _PollOverlayState extends State<_PollOverlay> {
             final index = entry.key;
             final option = entry.value;
             final isSelected = _selectedIndex == index;
-            final isVoted = widget.poll.voterIds.isNotEmpty;
+            final isVoted = totalVotes > 0;
             return GestureDetector(
-              onTap: isVoted || isSelected ? null : () {
+              onTap: isSelected ? null : () {
                 setState(() => _selectedIndex = index);
                 widget.onVote?.call(index);
               },
@@ -1146,7 +1418,7 @@ class _PollOverlayState extends State<_PollOverlay> {
                     ),
                     if (isVoted)
                       Text(
-                        '${((widget.poll.voterIds.length / 1) * 100).round()}%',
+                        '${totalVotes == 0 ? 0 : ((voteCounts[index] / totalVotes) * 100).round()}%',
                         style: TextStyle(
                           color: SparrowColors.primary,
                           fontWeight: FontWeight.w600,
@@ -1157,11 +1429,11 @@ class _PollOverlayState extends State<_PollOverlay> {
               ),
             );
           }).toList(),
-          if (widget.poll.voterIds.isNotEmpty)
+          if (totalVotes > 0)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                '${widget.poll.voteCount} vote(s)',
+                '${totalVotes} vote${totalVotes == 1 ? '' : 's'}',
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.7),
                   fontSize: 11,
@@ -1178,8 +1450,13 @@ class _PollOverlayState extends State<_PollOverlay> {
 class _QuestionOverlay extends StatelessWidget {
   final StoryQuestion question;
   final void Function(String)? onResponse;
+  final int responseCount;
 
-  const _QuestionOverlay({required this.question, this.onResponse});
+  const _QuestionOverlay({
+    required this.question,
+    this.onResponse,
+    this.responseCount = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1226,7 +1503,7 @@ class _QuestionOverlay extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Reply',
+                      responseCount > 0 ? 'View responses' : 'Reply',
                       style: TextStyle(
                         color: SparrowColors.primary,
                         fontWeight: FontWeight.w600,
@@ -1238,10 +1515,10 @@ class _QuestionOverlay extends StatelessWidget {
               ),
             ),
           ),
-          if (question.responses.isNotEmpty) ...[
+          if (responseCount > 0 || question.responses.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
-              '${question.responses.length} response(s)',
+              '${responseCount > 0 ? responseCount : question.responses.length} response(s)',
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.7),
                 fontSize: 11,

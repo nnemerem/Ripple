@@ -6,6 +6,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
 
@@ -59,6 +60,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _searchController.text = widget.initialQuery;
+    _recentSearches = AppPreferencesService().recentSearches;
     _focusNode.requestFocus();
     _searchController.addListener(_onSearchChanged);
     if (widget.initialQuery.trim().isNotEmpty) _onSearchChanged();
@@ -167,6 +169,7 @@ class _SearchScreenState extends State<SearchScreen> {
       _recentSearches.insert(0, trimmed);
       if (_recentSearches.length > 10) _recentSearches.removeLast();
     });
+    AppPreferencesService().setRecentSearches(_recentSearches);
   }
 
   Future<void> _search(String query) async {
@@ -305,6 +308,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _clearRecentSearches() {
     setState(() => _recentSearches.clear());
+    AppPreferencesService().setRecentSearches(const []);
   }
 
   @override

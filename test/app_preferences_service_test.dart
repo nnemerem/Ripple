@@ -65,6 +65,12 @@ void main() {
     });
   });
 
+  group('AppPreferencesService.recentSearches', () {
+    test('defaults to an empty history', () {
+      expect(AppPreferencesService().recentSearches, isEmpty);
+    });
+  });
+
   group('AppPreferencesService.typingIndicator', () {
     test('defaults to the standard typing label and animation', () {
       final prefs = AppPreferencesService();

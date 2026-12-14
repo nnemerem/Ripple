@@ -72,6 +72,8 @@ class SparrowConstants {
   static const String tableReels = 'reels';
   static const String tableStories = 'stories';
   static const String tableStoryReactions = 'story_reactions';
+  static const String tableStoryPollVotes = 'story_poll_votes';
+  static const String tableStoryQuestionResponses = 'story_question_responses';
   static const String tableProfileReviews = 'profile_reviews';
   static const String tableProfileReviewHelpfulVotes = 'profile_review_helpful_votes';
   static const String tableFollows = 'follows';

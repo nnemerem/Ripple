@@ -40,6 +40,11 @@ class AppPreferencesService {
   String get typingIndicatorEmoji => _readString('typing_indicator_emoji', '');
   String get typingIndicatorAnimation => _readString('typing_indicator_animation', 'dots');
   String get typingIndicatorColor => _readString('typing_indicator_color', '#FF6B35');
+  List<String> get recentSearches {
+    final value = _prefsBox?.get('recent_searches');
+    if (value is! List) return const [];
+    return value.whereType<String>().toList();
+  }
 
   /// Initialise Hive and open the preferences box.
   Future<void> init() async {
@@ -152,6 +157,10 @@ class AppPreferencesService {
 
   Future<void> setTypingIndicatorColor(String value) async {
     await _writeString('typing_indicator_color', value);
+  }
+
+  Future<void> setRecentSearches(List<String> searches) async {
+    await _prefsBox?.put('recent_searches', searches.take(10).toList());
   }
 
   /// Returns a human-readable label for the current theme mode.

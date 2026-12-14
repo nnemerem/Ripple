@@ -1888,6 +1888,86 @@ class SupabaseService {
     return List<Map<String, dynamic>>.from(response);
   }
 
+  Future<List<Map<String, dynamic>>> getStoryPollVotes(
+    String storyId,
+    int elementIndex,
+  ) async {
+    final rows = await client
+        .from(SparrowConstants.tableStoryPollVotes)
+        .select('user_id, option_index')
+        .eq('story_id', storyId)
+        .eq('element_index', elementIndex);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> castStoryPollVote({
+    required String storyId,
+    required int elementIndex,
+    required int optionIndex,
+  }) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to vote on story polls.');
+    await client.from(SparrowConstants.tableStoryPollVotes).upsert({
+      'story_id': storyId,
+      'element_index': elementIndex,
+      'user_id': userId,
+      'option_index': optionIndex,
+      'created_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'story_id,element_index,user_id');
+  }
+
+  Future<List<Map<String, dynamic>>> getStoryQuestionResponses(
+    String storyId,
+    int elementIndex,
+  ) async {
+    final rows = await client
+        .from(SparrowConstants.tableStoryQuestionResponses)
+        .select('''
+          id, user_id, response, created_at,
+          responder:profiles!story_question_responses_user_id_fkey(id, username, display_name, avatar_url)
+        ''')
+        .eq('story_id', storyId)
+        .eq('element_index', elementIndex)
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> submitStoryQuestionResponse({
+    required String storyId,
+    required int elementIndex,
+    required String ownerId,
+    required String response,
+  }) async {
+    final userId = currentUser?.id;
+    final answer = response.trim();
+    if (userId == null) throw StateError('Sign in to answer story questions.');
+    if (userId == ownerId) throw ArgumentError('You cannot answer your own question.');
+    if (answer.isEmpty || answer.length > 500) {
+      throw ArgumentError('Answer must be between 1 and 500 characters.');
+    }
+    await client.from(SparrowConstants.tableStoryQuestionResponses).insert({
+      'story_id': storyId,
+      'element_index': elementIndex,
+      'user_id': userId,
+      'response': answer,
+    });
+    try {
+      final profile = await getProfile(userId);
+      final username = profile?['username'] as String?;
+      if (username != null) {
+        await createNotification(
+          targetUserId: ownerId,
+          type: 'story_question_response',
+          title: '@$username',
+          body: 'answered your story question',
+          data: {'actor_id': userId, 'story_id': storyId},
+        );
+      }
+    } catch (_) {
+      // Persisted response is the source of truth; notification is best effort.
+    }
+  }
+
   /// Send a quick emoji reaction to a story and notify its owner.
   Future<void> reactToStory({
     required String storyId,
