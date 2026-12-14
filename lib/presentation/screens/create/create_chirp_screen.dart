@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -23,15 +24,43 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
   final Map<String, TextEditingController> _altTextControllers = {};
   bool _showAltText = false;
   bool _isPosting = false;
+  double _uploadProgress = 0;
   bool _isSavingDraft = false;
   String? _activeDraftId;
   List<Map<String, dynamic>> _drafts = [];
   final ImagePicker _picker = ImagePicker();
+  Timer? _draftSaveTimer;
+  bool _suspendAutoSave = false;
+  int _draftRevision = 0;
+  int _savedDraftRevision = 0;
+
+  TextEditingController _newAltTextController([String initialText = '']) {
+    final controller = TextEditingController(text: initialText)
+      ..addListener(_scheduleAutoSave);
+    return controller;
+  }
 
   @override
   void initState() {
     super.initState();
+    _captionController.addListener(_scheduleAutoSave);
+    _locationController.addListener(_scheduleAutoSave);
     _loadDrafts();
+  }
+
+  void _scheduleAutoSave() {
+    if (_suspendAutoSave) return;
+    _draftRevision++;
+    _draftSaveTimer?.cancel();
+    if (_isPosting || _isSavingDraft) return;
+    if (_captionController.text.trim().isEmpty &&
+        _locationController.text.trim().isEmpty &&
+        _selectedFiles.isEmpty) {
+      return;
+    }
+    _draftSaveTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) _saveDraft(silent: true);
+    });
   }
 
   Future<void> _loadDrafts() async {
@@ -41,6 +70,7 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
 
   @override
   void dispose() {
+    _draftSaveTimer?.cancel();
     _captionController.dispose();
     _locationController.dispose();
     for (final controller in _altTextControllers.values) {
@@ -75,9 +105,10 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
         setState(() {
           _selectedFiles.addAll(toAdd);
           for (final file in toAdd) {
-            _altTextControllers.putIfAbsent(file.path, () => TextEditingController());
+            _altTextControllers.putIfAbsent(file.path, _newAltTextController);
           }
         });
+        _scheduleAutoSave();
       }
     } catch (e) {
       if (mounted) {
@@ -99,8 +130,9 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
       if (video == null) return;
       setState(() {
         _selectedFiles.add(video);
-        _altTextControllers.putIfAbsent(video.path, () => TextEditingController());
+        _altTextControllers.putIfAbsent(video.path, _newAltTextController);
       });
+      _scheduleAutoSave();
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -110,21 +142,47 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
     }
   }
 
+  void _moveMedia(int index, int direction) {
+    final destination = index + direction;
+    if (destination < 0 || destination >= _selectedFiles.length) return;
+    setState(() {
+      final item = _selectedFiles.removeAt(index);
+      _selectedFiles.insert(destination, item);
+    });
+    _scheduleAutoSave();
+  }
+
   void _removeMedia(int index) {
     setState(() {
       final removed = _selectedFiles.removeAt(index);
-      _altTextControllers.remove(removed.path)?.dispose();
+      final controller = _altTextControllers.remove(removed.path);
+      controller?.removeListener(_scheduleAutoSave);
+      controller?.dispose();
     });
+    _scheduleAutoSave();
   }
 
-  Future<void> _saveDraft() async {
+  Future<void> _closeComposer() async {
+    if (_isPosting || _isSavingDraft) return;
+    _draftSaveTimer?.cancel();
+    await _saveDraft(silent: true);
+    if (mounted) context.pop();
+  }
+
+  Future<void> _saveDraft({bool silent = false}) async {
+    if (_isSavingDraft || _isPosting) return;
+    _draftSaveTimer?.cancel();
     if (_captionController.text.trim().isEmpty && _locationController.text.trim().isEmpty && _selectedFiles.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add a caption, location, or media before saving a draft')),
-      );
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Add a caption, location, or media before saving a draft')),
+        );
+      }
       return;
     }
     setState(() => _isSavingDraft = true);
+    final revisionAtStart = _draftRevision;
+    var didSave = false;
     try {
       final id = _activeDraftId ?? DateTime.now().microsecondsSinceEpoch.toString();
       await ChirpDraftService.instance.saveDraft(
@@ -137,20 +195,28 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
         },
       );
       _activeDraftId = id;
+      _savedDraftRevision = revisionAtStart;
+      didSave = true;
       await _loadDrafts();
-      if (mounted) {
+      if (mounted && !silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Draft saved on this device')),
         );
       }
     } catch (error) {
-      if (mounted) {
+      if (mounted && !silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not save draft: $error')),
         );
       }
     } finally {
       if (mounted) setState(() => _isSavingDraft = false);
+      if (didSave && _draftRevision != _savedDraftRevision && mounted) {
+        _draftSaveTimer?.cancel();
+        _draftSaveTimer = Timer(const Duration(seconds: 2), () {
+          if (mounted) _saveDraft(silent: true);
+        });
+      }
     }
   }
 
@@ -166,20 +232,71 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
       altTexts[path] = raw['alt_text'] as String? ?? '';
     }
     for (final controller in _altTextControllers.values) {
+      controller.removeListener(_scheduleAutoSave);
       controller.dispose();
     }
+    _suspendAutoSave = true;
     setState(() {
       _selectedFiles
         ..clear()
         ..addAll(files);
       _altTextControllers
         ..clear()
-        ..addEntries(files.map((file) => MapEntry(file.path, TextEditingController(text: altTexts[file.path]))));
+        ..addEntries(files.map((file) => MapEntry(file.path, _newAltTextController(altTexts[file.path] ?? ''))));
       _captionController.text = draft['caption'] as String? ?? '';
       _locationController.text = draft['location'] as String? ?? '';
       _activeDraftId = draft['id'] as String?;
       _showAltText = altTexts.values.any((text) => text.isNotEmpty);
     });
+    _suspendAutoSave = false;
+    _draftSaveTimer?.cancel();
+    if (files.length < media.length && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Some draft media is missing and was skipped')),
+      );
+    }
+  }
+
+  Future<bool> _confirmDeleteDraft() async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Delete draft?'),
+            content: const Text('This removes the draft and its copied media from this device.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep')),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text('Delete', style: TextStyle(color: SparrowColors.error)),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<bool> _confirmReplaceDraft() async {
+    if (_activeDraftId == null &&
+        _captionController.text.trim().isEmpty &&
+        _locationController.text.trim().isEmpty &&
+        _selectedFiles.isEmpty) {
+      return true;
+    }
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Replace current composition?'),
+            content: const Text('Your current composition will be saved as a draft before opening the selected one.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Stay here')),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Open draft'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   void _showDraftPicker() {
@@ -198,18 +315,25 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
                     final id = draft['id'] as String;
                     final caption = (draft['caption'] as String? ?? '').trim();
                     final savedAt = DateTime.tryParse(draft['updated_at'] as String? ?? '');
+                    final mediaCount = (draft['media'] as List? ?? const []).length;
                     return ListTile(
                       leading: const Icon(Icons.edit_note),
                       title: Text(caption.isEmpty ? 'Untitled draft' : caption, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(savedAt == null ? 'Draft' : 'Saved ${savedAt.toLocal()}'),
-                      onTap: () {
+                      subtitle: Text(
+                        '${mediaCount == 0 ? 'No media' : '$mediaCount media item${mediaCount == 1 ? '' : 's'}'}'
+                        '${savedAt == null ? '' : ' · ${savedAt.toLocal()}'}',
+                      ),
+                      onTap: () async {
                         Navigator.pop(sheetContext);
-                        _restoreDraft(draft);
+                        if (!await _confirmReplaceDraft()) return;
+                        await _saveDraft(silent: true);
+                        await _restoreDraft(draft);
                       },
                       trailing: IconButton(
                         tooltip: 'Delete draft',
                         icon: const Icon(Icons.delete_outline),
                         onPressed: () async {
+                          if (!await _confirmDeleteDraft()) return;
                           await ChirpDraftService.instance.deleteDraft(id);
                           if (_activeDraftId == id) _activeDraftId = null;
                           await _loadDrafts();
@@ -236,7 +360,11 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
       return;
     }
 
-    setState(() => _isPosting = true);
+    _draftSaveTimer?.cancel();
+    setState(() {
+      _isPosting = true;
+      _uploadProgress = 0;
+    });
 
     try {
       final currentUserId = SupabaseService().currentUser?.id;
@@ -267,6 +395,7 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
               'alt_text': _altTextControllers[file.path]!.text.trim(),
           });
         }
+        if (mounted) setState(() => _uploadProgress = (i + 1) / _selectedFiles.length);
       }
 
       // Create chirp
@@ -310,6 +439,7 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
     } finally {
       if (mounted) {
         setState(() => _isPosting = false);
+        if (_draftRevision != _savedDraftRevision) _scheduleAutoSave();
       }
     }
   }
@@ -326,12 +456,12 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
             width: 26,
             height: 26,
           ),
-          onPressed: () => context.pop(),
+          onPressed: _isPosting || _isSavingDraft ? null : _closeComposer,
         ),
         actions: [
           IconButton(
             tooltip: 'Saved drafts',
-            onPressed: _showDraftPicker,
+            onPressed: _isPosting || _isSavingDraft ? null : _showDraftPicker,
             icon: Badge(
               isLabelVisible: _drafts.isNotEmpty,
               label: Text('${_drafts.length}'),
@@ -342,7 +472,11 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
             onPressed: _isPosting || _isSavingDraft ? null : _saveDraft,
             child: _isSavingDraft
                 ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Save'),
+                : Text(
+                    _activeDraftId != null && _draftRevision == _savedDraftRevision
+                        ? 'Saved'
+                        : 'Save',
+                  ),
           ),
           TextButton(
             onPressed: _isPosting || _selectedFiles.isEmpty ? null : _chirp,
@@ -361,6 +495,16 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
       ),
       body: Column(
         children: [
+          if (_isPosting) ...[
+            LinearProgressIndicator(value: _uploadProgress),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Text(
+                'Uploading media ${(100 * _uploadProgress).round()}%',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ],
           // Media preview
           if (_selectedFiles.isNotEmpty)
             SizedBox(
@@ -375,9 +519,12 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
                     return _AddMediaButton(onTap: _pickMedia);
                   }
                   return _MediaPreviewItem(
+                    key: ValueKey(_selectedFiles[index].path),
                     file: _selectedFiles[index],
                     index: index,
                     onRemove: _removeMedia,
+                    onMove: _moveMedia,
+                    canMoveLater: index < _selectedFiles.length - 1,
                   );
                 },
               ),
@@ -511,11 +658,15 @@ class _MediaPreviewItem extends StatefulWidget {
   final XFile file;
   final int index;
   final Function(int) onRemove;
+  final void Function(int, int) onMove;
+  final bool canMoveLater;
 
   const _MediaPreviewItem({
+    required this.canMoveLater,
     required this.file,
     required this.index,
     required this.onRemove,
+    required this.onMove,
   });
 
   @override
@@ -601,6 +752,33 @@ class _MediaPreviewItemState extends State<_MediaPreviewItem> {
                 height: 16,
                 colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
               ),
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: 2,
+          left: 2,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.65),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Move media earlier',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: widget.index == 0 ? null : () => widget.onMove(widget.index, -1),
+                  icon: const Icon(Icons.arrow_back, size: 16, color: Colors.white),
+                ),
+                IconButton(
+                  tooltip: 'Move media later',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: widget.canMoveLater ? () => widget.onMove(widget.index, 1) : null,
+                  icon: const Icon(Icons.arrow_forward, size: 16, color: Colors.white),
+                ),
+              ],
             ),
           ),
         ),
