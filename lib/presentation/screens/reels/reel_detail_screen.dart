@@ -16,6 +16,8 @@ import 'package:sparrow/presentation/components/comment_tools.dart';
 import 'package:sparrow/core/utils/reel_accessibility.dart';
 import 'package:sparrow/core/utils/reel_playback_speed.dart';
 import 'package:sparrow/core/utils/comment_filter.dart';
+import 'package:sparrow/core/utils/comment_sort.dart';
+import 'package:sparrow/core/services/app_preferences_service.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
 const List<String> _reactionEmojis = [
