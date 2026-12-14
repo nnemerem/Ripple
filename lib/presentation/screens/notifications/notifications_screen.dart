@@ -20,7 +20,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   List<Map<String, dynamic>> _notifications = [];
   bool _isLoading = true;
   bool _isMarkingRead = false;
+  bool _isLoadingMore = false;
+  bool _hasMore = true;
   String _selectedFilter = 'all';
+  static const int _pageSize = 50;
   final TextEditingController _searchController = TextEditingController();
 
   List<Map<String, dynamic>> get _visibleNotifications => filterNotifications(
@@ -40,30 +43,45 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _loadNotifications();
   }
 
-  Future<void> _loadNotifications() async {
-    try {
-      final userId = SupabaseService().currentUser?.id;
-      if (userId == null) {
-        if (mounted) setState(() => _isLoading = false);
-        return;
-      }
+  Future<void> _loadNotifications({bool refresh = true}) async {
+    if (!refresh && (_isLoadingMore || !_hasMore)) return;
+    final userId = SupabaseService().currentUser?.id;
+    if (userId == null) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
 
+    final offset = refresh ? 0 : _notifications.length;
+    if (!refresh && mounted) setState(() => _isLoadingMore = true);
+    try {
       final response = await SupabaseService().client
           .from(SparrowConstants.tableNotifications)
           .select()
           .eq('user_id', userId)
           .order('created_at', ascending: false)
-          .limit(50);
+          .range(offset, offset + _pageSize - 1);
 
       if (mounted) {
+        final page = List<Map<String, dynamic>>.from(response);
         setState(() {
-          _notifications = List<Map<String, dynamic>>.from(response);
+          if (refresh) {
+            _notifications = page;
+          } else {
+            _notifications.addAll(page);
+          }
+          _hasMore = page.length == _pageSize;
           _isLoading = false;
         });
       }
-
-    } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load notifications: $error')),
+        );
+      }
+    } finally {
+      if (!refresh && mounted) setState(() => _isLoadingMore = false);
     }
   }
 
@@ -403,8 +421,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               ),
             ),
           )
-        else
-          ...notifications.map(_buildNotificationTile),
+        else ...notifications.map(_buildNotificationTile),
+        if (_hasMore && _notifications.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Center(
+              child: OutlinedButton.icon(
+                onPressed: _isLoadingMore ? null : () => _loadNotifications(refresh: false),
+                icon: _isLoadingMore
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.expand_more),
+                label: Text(_isLoadingMore ? 'Loading…' : 'Load older notifications'),
+              ),
+            ),
+          ),
       ],
     );
   }
