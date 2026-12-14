@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
+import 'package:sparrow/core/utils/reel_accessibility.dart';
 
 class CreateReelScreen extends StatefulWidget {
   const CreateReelScreen({super.key});
@@ -18,6 +19,7 @@ class CreateReelScreen extends StatefulWidget {
 class _CreateReelScreenState extends State<CreateReelScreen>
     with SingleTickerProviderStateMixin {
   final _captionController = TextEditingController();
+  final _descriptionController = TextEditingController();
   final _musicController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
 
@@ -37,6 +39,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
   @override
   void dispose() {
     _captionController.dispose();
+    _descriptionController.dispose();
     _musicController.dispose();
     _controller?.dispose();
     super.dispose();
@@ -203,6 +206,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
       await SupabaseService().client.from(SparrowConstants.tableReels).insert({
         'user_id': currentUserId,
         'caption': _captionController.text.trim(),
+        'accessibility_description': normalizeReelDescription(_descriptionController.text),
         'video_url': videoUrl,
         'thumbnail_url': thumbnailUrl,
         'music_title': _musicController.text.trim().isEmpty ? null : _musicController.text.trim(),
@@ -389,8 +393,12 @@ class _CreateReelScreenState extends State<CreateReelScreen>
           ),
         ),
 
-        // Controls
-        Container(
+        // Controls remain scrollable on smaller screens when accessibility
+        // descriptions and optional cover previews are present.
+        Expanded(
+          flex: 2,
+          child: SingleChildScrollView(
+            child: Container(
           color: SparrowColors.surface,
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -481,6 +489,26 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                 ),
               ),
 
+              const SizedBox(height: 8),
+
+              TextField(
+                controller: _descriptionController,
+                maxLines: 2,
+                maxLength: 500,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Video description for screen readers',
+                  labelStyle: TextStyle(color: SparrowColors.textSecondary),
+                  hintText: 'Describe important visual details (optional)',
+                  hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: SparrowColors.border),
+                  ),
+                  counterStyle: TextStyle(color: SparrowColors.textTertiary),
+                ),
+              ),
+
               const SizedBox(height: 12),
 
               // Music
@@ -523,6 +551,8 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                 ],
               ),
             ],
+          ),
+            ),
           ),
         ),
       ],

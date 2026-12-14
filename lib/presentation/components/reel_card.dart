@@ -4,6 +4,7 @@ import 'package:video_player/video_player.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/core/utils/reel_accessibility.dart';
 
 typedef FlutterCallback = void Function(String reelId, bool currentlyFluttered);
 typedef SaveCallback = void Function(String reelId);
@@ -112,6 +113,10 @@ class _ReelCardState extends State<ReelCard> {
   Widget build(BuildContext context) {
     final profile = widget.reel['profiles'] as Map<String, dynamic>?;
     final caption = widget.reel['caption'] as String?;
+    final accessibleLabel = reelAccessibleLabel(
+      description: widget.reel['accessibility_description'] as String?,
+      caption: caption,
+    );
     final musicTitle = widget.reel['music_title'] as String?;
     final musicArtist = widget.reel['music_artist'] as String?;
     final fluttersCount = _getFluttersCount();
@@ -137,12 +142,19 @@ class _ReelCardState extends State<ReelCard> {
             Center(
               child: AspectRatio(
                 aspectRatio: _controller.value.aspectRatio,
-                child: VideoPlayer(_controller),
+                child: Semantics(
+                  label: accessibleLabel,
+                  image: true,
+                  child: VideoPlayer(_controller),
+                ),
               ),
             )
           else if (thumbnailUrl != null)
-            CachedNetworkImage(
-              imageUrl: thumbnailUrl,
+            Semantics(
+              label: accessibleLabel,
+              image: true,
+              child: CachedNetworkImage(
+                imageUrl: thumbnailUrl,
               fit: BoxFit.cover,
               width: double.infinity,
               height: double.infinity,
@@ -160,6 +172,7 @@ class _ReelCardState extends State<ReelCard> {
                   height: 64,
                   colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
                 ),
+              ),
               ),
             )
           else

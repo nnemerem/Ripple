@@ -13,6 +13,7 @@ import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
 import 'package:sparrow/presentation/components/share_sheet.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
+import 'package:sparrow/core/utils/reel_accessibility.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
 const List<String> _reactionEmojis = [
@@ -846,6 +847,10 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
 
     final profile = _reel!['profiles'] as Map<String, dynamic>?;
     final caption = _reel!['caption'] as String?;
+    final accessibleLabel = reelAccessibleLabel(
+      description: _reel!['accessibility_description'] as String?,
+      caption: caption,
+    );
     final musicTitle = _reel!['music_title'] as String?;
     final musicArtist = _reel!['music_artist'] as String?;
     final fluttersCount = _getFluttersCount();
@@ -865,7 +870,11 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
               Center(
                 child: AspectRatio(
                   aspectRatio: _controller.value.aspectRatio,
-                  child: VideoPlayer(_controller),
+                  child: Semantics(
+                    label: accessibleLabel,
+                    image: true,
+                    child: VideoPlayer(_controller),
+                  ),
                 ),
               )
             else
