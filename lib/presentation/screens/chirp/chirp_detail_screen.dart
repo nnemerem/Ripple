@@ -1069,8 +1069,9 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
               orElse: () => <String, dynamic>{},
             );
             final isVideo = mediaItem?['type'] == 'video';
+            final altText = mediaItem?['alt_text'] as String?;
 
-            return _buildMediaItem(mediaUrl, isVideo);
+            return _buildMediaItem(mediaUrl, isVideo, altText: altText);
           },
         ),
       );
@@ -1078,24 +1079,31 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
 
     // Single media
     final mediaUrl = mediaUrls.first;
-    final isVideo = _chirp!['media']?.firstWhere(
+    final mediaItem = _chirp!['media']?.firstWhere(
       (m) => m['url'] == mediaUrl,
       orElse: () => <String, dynamic>{},
-    )['type'] == 'video';
+    );
+    final isVideo = mediaItem?['type'] == 'video';
 
-    return _buildMediaItem(mediaUrl, isVideo);
+    return _buildMediaItem(
+      mediaUrl,
+      isVideo,
+      altText: mediaItem?['alt_text'] as String?,
+    );
   }
 
-  Widget _buildMediaItem(String mediaUrl, bool isVideo) {
+  Widget _buildMediaItem(String mediaUrl, bool isVideo, {String? altText}) {
     return GestureDetector(
       onDoubleTap: _onFlutter,
       child: Stack(
         fit: StackFit.passthrough,
         children: [
-          if (isVideo)
-            _VideoPlayerWidget(videoUrl: mediaUrl)
-          else
-            CachedNetworkImage(
+          Semantics(
+            image: true,
+            label: altText?.isNotEmpty == true ? altText : (isVideo ? 'Video' : 'Photo'),
+            child: isVideo
+                ? _VideoPlayerWidget(videoUrl: mediaUrl)
+                : CachedNetworkImage(
               imageUrl: mediaUrl,
               fit: BoxFit.cover,
               width: double.infinity,
@@ -1118,6 +1126,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                 ),
               ),
             ),
+          ),
         ],
       ),
     );
