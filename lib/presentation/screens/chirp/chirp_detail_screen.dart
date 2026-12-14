@@ -14,6 +14,7 @@ import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
 import 'package:sparrow/core/utils/comment_sort.dart';
+import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
@@ -60,6 +61,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _commentSortMode = AppPreferencesService().commentSortMode;
     _loadPost();
     _loadComments();
     _loadCollections();
@@ -941,10 +943,13 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                       PopupMenuButton<String>(
                         tooltip: 'Sort comments',
                         initialValue: _commentSortMode,
-                        onSelected: (mode) => setState(() {
-                          _commentSortMode = mode;
-                          sortComments(_topLevelComments, mode: mode, likeCounts: _commentLikeCounts);
-                        }),
+                        onSelected: (mode) {
+                          setState(() {
+                            _commentSortMode = mode;
+                            sortComments(_topLevelComments, mode: mode, likeCounts: _commentLikeCounts);
+                          });
+                          AppPreferencesService().setCommentSortMode(mode);
+                        },
                         itemBuilder: (context) => const [
                           PopupMenuItem(value: 'newest', child: Text('Newest first')),
                           PopupMenuItem(value: 'top', child: Text('Top liked')),

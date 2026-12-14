@@ -65,6 +65,12 @@ void main() {
     });
   });
 
+  group('AppPreferencesService.commentSortMode', () {
+    test('defaults to newest first', () {
+      expect(AppPreferencesService().commentSortMode, 'newest');
+    });
+  });
+
   group('AppPreferencesService.recentSearches', () {
     test('defaults to an empty history', () {
       expect(AppPreferencesService().recentSearches, isEmpty);
