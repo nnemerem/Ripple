@@ -21,6 +21,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
   final _captionController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _musicController = TextEditingController();
+  final _musicArtistController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
 
   File? _selectedVideo;
@@ -41,6 +42,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
     _captionController.dispose();
     _descriptionController.dispose();
     _musicController.dispose();
+    _musicArtistController.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -210,6 +212,9 @@ class _CreateReelScreenState extends State<CreateReelScreen>
         'video_url': videoUrl,
         'thumbnail_url': thumbnailUrl,
         'music_title': _musicController.text.trim().isEmpty ? null : _musicController.text.trim(),
+        'music_artist': _musicArtistController.text.trim().isEmpty
+            ? null
+            : _musicArtistController.text.trim(),
         'duration_seconds': _videoDuration.inSeconds,
         'created_at': DateTime.now().toIso8601String(),
       });
@@ -514,6 +519,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
               // Music
               TextField(
                 controller: _musicController,
+                maxLength: 160,
                 style: const TextStyle(color: Colors.white, fontSize: 16),
                 decoration: InputDecoration(
                   hintText: 'Add music (optional)',
@@ -525,6 +531,23 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                     height: 24,
                     colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
                   ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _musicArtistController,
+                maxLength: 120,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Artist (optional credit)',
+                  labelStyle: TextStyle(color: SparrowColors.textSecondary),
+                  hintText: 'Enter artist name',
+                  hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: SparrowColors.border),
+                  ),
+                  counterText: '',
                 ),
               ),
 
