@@ -241,10 +241,12 @@ class ChirpCard extends StatelessWidget {
 
     // Single media
     final mediaUrl = mediaUrls.first;
-    final isVideo = chirp['media']?.firstWhere(
+    final mediaItem = chirp['media']?.firstWhere(
       (m) => m['url'] == mediaUrl,
       orElse: () => <String, dynamic>{},
-    )['type'] == 'video';
+    );
+    final isVideo = mediaItem?['type'] == 'video';
+    final altText = mediaItem?['alt_text'] as String?;
 
     return DoubleTapFlutterBurst(
       onTap: onTap,
@@ -257,11 +259,13 @@ class ChirpCard extends StatelessWidget {
         fit: StackFit.passthrough,
         children: [
           // Media
-          if (isVideo)
-            _VideoPlayerWidget(videoUrl: mediaUrl)
-          else
-            CachedNetworkImage(
-              imageUrl: mediaUrl,
+          Semantics(
+            image: true,
+            label: altText?.isNotEmpty == true ? altText : (isVideo ? 'Video' : 'Photo'),
+            child: isVideo
+                ? _VideoPlayerWidget(videoUrl: mediaUrl)
+                : CachedNetworkImage(
+                    imageUrl: mediaUrl,
               fit: BoxFit.cover,
               width: double.infinity,
               height: MediaQuery.of(context).size.width,
@@ -286,6 +290,7 @@ class ChirpCard extends StatelessWidget {
                 ),
               ),
             ),
+          ),
           // Video play indicator
           if (isVideo)
             Center(
@@ -321,6 +326,7 @@ class ChirpCard extends StatelessWidget {
             orElse: () => <String, dynamic>{},
           );
           final isVideo = mediaItem?['type'] == 'video';
+          final altText = mediaItem?['alt_text'] as String?;
 
           return DoubleTapFlutterBurst(
             key: ValueKey(mediaUrl),
@@ -329,9 +335,12 @@ class ChirpCard extends StatelessWidget {
               final fluttered = _getIsLiked();
               if (!fluttered) onFlutter(chirp['id'] as String, false);
             },
-            child: isVideo
-                ? _VideoPlayerWidget(videoUrl: mediaUrl)
-                : CachedNetworkImage(
+            child: Semantics(
+              image: true,
+              label: altText?.isNotEmpty == true ? altText : (isVideo ? 'Video' : 'Photo'),
+              child: isVideo
+                  ? _VideoPlayerWidget(videoUrl: mediaUrl)
+                  : CachedNetworkImage(
                     imageUrl: mediaUrl,
                     fit: BoxFit.cover,
                     width: double.infinity,
@@ -354,6 +363,7 @@ class ChirpCard extends StatelessWidget {
                       ),
                     ),
                   ),
+              ),
           );
         },
       ),

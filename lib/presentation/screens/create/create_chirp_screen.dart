@@ -19,6 +19,8 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
   final _captionController = TextEditingController();
   final _locationController = TextEditingController();
   final List<XFile> _selectedFiles = [];
+  final Map<String, TextEditingController> _altTextControllers = {};
+  bool _showAltText = false;
   bool _isPosting = false;
   final ImagePicker _picker = ImagePicker();
 
@@ -26,6 +28,9 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
   void dispose() {
     _captionController.dispose();
     _locationController.dispose();
+    for (final controller in _altTextControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -54,6 +59,9 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
 
         setState(() {
           _selectedFiles.addAll(toAdd);
+          for (final file in toAdd) {
+            _altTextControllers.putIfAbsent(file.path, TextEditingController.new);
+          }
         });
       }
     } catch (e) {
@@ -71,7 +79,8 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
 
   void _removeMedia(int index) {
     setState(() {
-      _selectedFiles.removeAt(index);
+      final removed = _selectedFiles.removeAt(index);
+      _altTextControllers.remove(removed.path)?.dispose();
     });
   }
 
@@ -114,6 +123,8 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
             'url': url,
             'type': isVideo ? 'video' : 'image',
             'order': i,
+            if (_altTextControllers[file.path]?.text.trim().isNotEmpty == true)
+              'alt_text': _altTextControllers[file.path]!.text.trim(),
           });
         }
       }
@@ -212,6 +223,43 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
             )
           else
             _EmptyMediaPlaceholder(onTap: _pickMedia),
+
+          if (_selectedFiles.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.accessibility_new, size: 20),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text('Accessibility descriptions', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _showAltText = !_showAltText),
+                    child: Text(_showAltText ? 'Hide' : 'Add'),
+                  ),
+                ],
+              ),
+            ),
+            if (_showAltText)
+              ..._selectedFiles.asMap().entries.map((entry) {
+                final file = entry.value;
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: TextField(
+                    controller: _altTextControllers[file.path],
+                    maxLength: 250,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: 'Description for item ${entry.key + 1}',
+                      hintText: 'Describe this image for people using screen readers',
+                      border: const OutlineInputBorder(),
+                      counterText: '',
+                    ),
+                  ),
+                );
+              }),
+          ],
 
           const Divider(height: 1, color: SparrowColors.divider),
 
