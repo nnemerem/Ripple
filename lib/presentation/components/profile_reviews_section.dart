@@ -241,15 +241,16 @@ class _ProfileReviewsSectionState extends State<ProfileReviewsSection> {
                         Text(_myReviewId == null ? 'Review this person' : 'Your review', style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         Row(
-                          children: List.generate(5, (index) => IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: '${index + 1} star${index == 0 ? '' : 's'}',
-                            onPressed: () => setState(() => _rating = index + 1),
-                            icon: Icon(index < _rating ? Icons.star_rounded : Icons.star_outline_rounded, color: const Color(0xFFFFB400), size: 30),
-                          )),
-                          if (_myReviewId != null)
-                            IconButton(tooltip: 'Delete your review', onPressed: _deleteOwnReview, icon: const Icon(Icons.delete_outline)),
-                        ],
+                          children: [
+                            ...List.generate(5, (index) => IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: '${index + 1} star${index == 0 ? '' : 's'}',
+                              onPressed: () => setState(() => _rating = index + 1),
+                              icon: Icon(index < _rating ? Icons.star_rounded : Icons.star_outline_rounded, color: const Color(0xFFFFB400), size: 30),
+                            )),
+                            if (_myReviewId != null)
+                              IconButton(tooltip: 'Delete your review', onPressed: _deleteOwnReview, icon: const Icon(Icons.delete_outline)),
+                          ],
                         ),
                         TextField(
                           controller: _bodyController,
