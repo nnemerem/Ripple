@@ -114,7 +114,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         context.go('${SparrowConstants.routeReels}/reel/$reelId');
         return;
       }
-    } else if (type == 'follow' || type == 'mention' || type == 'tag') {
+    } else if (type == 'follow' ||
+        type == 'follow_request_accepted' ||
+        type == 'mention' ||
+        type == 'tag') {
       final username = data['target_username'] as String?;
       if (username != null && username.isNotEmpty) {
         context.go('/user/$username');
@@ -185,6 +188,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return 'assets/icons/heart_filled.svg';
       case 'follow':
       case 'follow_request':
+      case 'follow_request_accepted':
         return 'assets/icons/person_add.svg';
       case 'comment':
       case 'post_comment':
@@ -208,6 +212,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return SparrowColors.rose;
       case 'follow':
       case 'follow_request':
+      case 'follow_request_accepted':
         return SparrowColors.primary;
       case 'comment':
       case 'post_comment':

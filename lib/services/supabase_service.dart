@@ -360,10 +360,28 @@ class SupabaseService {
   }
 
   Future<void> acceptFollowRequest(String requesterId) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to manage follow requests.');
     await client.rpc(
       'accept_follow_request',
       params: {'p_requester_id': requesterId},
     );
+
+    try {
+      final profile = await getProfile(userId);
+      final username = profile?['username'] as String?;
+      if (username != null) {
+        await createNotification(
+          targetUserId: requesterId,
+          type: 'follow_request_accepted',
+          title: '@$username',
+          body: 'accepted your follow request',
+          data: {'actor_id': userId, 'target_username': username},
+        );
+      }
+    } catch (_) {
+      // The request acceptance already succeeded; notification is best effort.
+    }
   }
 
   Future<void> rejectFollowRequest(String requesterId) async {
