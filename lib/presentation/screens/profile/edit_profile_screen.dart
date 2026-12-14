@@ -1,13 +1,12 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../services/supabase_service.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -88,7 +87,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to pick image: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -115,12 +114,22 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to take photo: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
       }
     }
+  }
+
+  ImageProvider<Object>? _buildAvatarProvider() {
+    if (_selectedImage != null) {
+      return FileImage(_selectedImage!);
+    }
+    if (_avatarUrl != null) {
+      return CachedNetworkImageProvider(_avatarUrl!);
+    }
+    return null;
   }
 
   void _showImagePickerOptions() {
@@ -129,9 +138,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         decoration: BoxDecoration(
-          color: RippleColors.surface,
+          color: SparrowColors.surface,
           borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(RippleConstants.borderRadiusXLarge),
+            top: Radius.circular(SparrowConstants.borderRadiusXLarge),
           ),
         ),
         padding: const EdgeInsets.all(16),
@@ -143,7 +152,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               height: 4,
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: RippleColors.divider,
+                color: SparrowColors.divider,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -169,11 +178,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   'assets/icons/delete.svg',
                   width: 24,
                   height: 24,
-                  colorFilter: ColorFilter.mode(RippleColors.error, BlendMode.srcIn),
+                  colorFilter: ColorFilter.mode(SparrowColors.error, BlendMode.srcIn),
                 ),
                 title: Text(
                   'Remove Photo',
-                  style: TextStyle(color: RippleColors.error),
+                  style: TextStyle(color: SparrowColors.error),
                 ),
                 onTap: () {
                   Navigator.pop(context);
@@ -205,7 +214,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         final bytes = await _selectedImage!.readAsBytes();
         final fileName = '${currentUserId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
         newAvatarUrl = await SupabaseService().uploadFile(
-          bucket: RippleConstants.bucketAvatars,
+          bucket: SparrowConstants.bucketAvatars,
           path: fileName,
           bytes: bytes,
           contentType: 'image/jpeg',
@@ -236,7 +245,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to update profile: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -251,7 +260,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: RippleColors.background,
+      backgroundColor: SparrowColors.background,
       appBar: AppBar(
         title: const Text('Edit Profile', style: TextStyle(fontWeight: FontWeight.w600)),
         leading: IconButton(
@@ -279,7 +288,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ],
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: RippleColors.primary))
+          ? Center(child: CircularProgressIndicator(color: SparrowColors.primary))
           : Form(
               key: _formKey,
               child: ListView(
@@ -293,17 +302,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         children: [
                           CircleAvatar(
                             radius: 55,
-                            backgroundColor: RippleColors.surfaceVariant,
-                            backgroundImage: _selectedImage != null
-                                ? FileImage(_selectedImage!)
-                                : _avatarUrl != null
-                                    ? CachedNetworkImageProvider(_avatarUrl!)
-                                    : null,
+                            backgroundColor: SparrowColors.surfaceVariant,
+                            backgroundImage: _buildAvatarProvider(),
                             child: _selectedImage == null && _avatarUrl == null
                                 ? Text(
                                     _profile?['username']?[0]?.toUpperCase() ?? '?',
                                     style: const TextStyle(
-                                      color: RippleColors.textPrimary,
+                                      color: SparrowColors.textPrimary,
                                       fontWeight: FontWeight.w600,
                                       fontSize: 36,
                                     ),
@@ -317,10 +322,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               width: 32,
                               height: 32,
                               decoration: BoxDecoration(
-                                color: RippleColors.primary,
+                                color: SparrowColors.primary,
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: RippleColors.background,
+                                  color: SparrowColors.background,
                                   width: 2,
                                 ),
                               ),
@@ -341,7 +346,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   // Username
                   TextFormField(
                     controller: _usernameController,
-                    style: const TextStyle(color: RippleColors.textPrimary),
+                    style: const TextStyle(color: SparrowColors.textPrimary),
                     decoration: const InputDecoration(
                       labelText: 'Username',
                       hintText: 'Enter username',
@@ -352,7 +357,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       if (value == null || value.trim().isEmpty) {
                         return 'Please enter a username';
                       }
-                      if (!RippleConstants.usernameRegex.hasMatch(value.trim())) {
+                      if (!SparrowConstants.usernameRegex.hasMatch(value.trim())) {
                         return 'Username can only contain letters, numbers, underscores, and periods';
                       }
                       if (value.trim().length < 3) {
@@ -366,7 +371,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   // Display Name
                   TextFormField(
                     controller: _displayNameController,
-                    style: const TextStyle(color: RippleColors.textPrimary),
+                    style: const TextStyle(color: SparrowColors.textPrimary),
                     decoration: const InputDecoration(
                       labelText: 'Display Name',
                       hintText: 'Your name',
@@ -386,7 +391,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     controller: _bioController,
                     maxLines: 4,
                     maxLength: 150,
-                    style: const TextStyle(color: RippleColors.textPrimary),
+                    style: const TextStyle(color: SparrowColors.textPrimary),
                     decoration: const InputDecoration(
                       labelText: 'Bio',
                       hintText: 'Tell us about yourself',
@@ -399,7 +404,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   // Website
                   TextFormField(
                     controller: _websiteController,
-                    style: const TextStyle(color: RippleColors.textPrimary),
+                    style: const TextStyle(color: SparrowColors.textPrimary),
                     decoration: const InputDecoration(
                       labelText: 'Website',
                       hintText: 'https://example.com',
@@ -421,7 +426,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   Text(
                     'Personal Information',
                     style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: RippleColors.textSecondary,
+                      color: SparrowColors.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -469,9 +474,9 @@ class _InfoTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: RippleColors.surface,
-        borderRadius: BorderRadius.circular(RippleConstants.borderRadiusMedium),
-        border: Border.all(color: RippleColors.border, width: 0.5),
+        color: SparrowColors.surface,
+        borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusMedium),
+        border: Border.all(color: SparrowColors.border, width: 0.5),
       ),
       child: Row(
         children: [
@@ -479,7 +484,7 @@ class _InfoTile extends StatelessWidget {
             iconAsset,
             width: 22,
             height: 22,
-            colorFilter: ColorFilter.mode(RippleColors.textSecondary, BlendMode.srcIn),
+            colorFilter: ColorFilter.mode(SparrowColors.textSecondary, BlendMode.srcIn),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -489,7 +494,7 @@ class _InfoTile extends StatelessWidget {
                 Text(
                   label,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: RippleColors.textSecondary,
+                    color: SparrowColors.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 2),

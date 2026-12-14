@@ -2,12 +2,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../services/supabase_service.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
 
 class CreateReelScreen extends StatefulWidget {
   const CreateReelScreen({super.key});
@@ -45,21 +44,21 @@ class _CreateReelScreenState extends State<CreateReelScreen>
     try {
       final XFile? video = await _picker.pickVideo(
         source: ImageSource.gallery,
-        maxDuration: const Duration(seconds: RippleConstants.maxReelDurationSeconds),
+        maxDuration: const Duration(seconds: SparrowConstants.maxReelDurationSeconds),
       );
 
       if (video != null) {
         final file = File(video.path);
         final duration = await _getVideoDuration(file);
 
-        if (duration.inSeconds > RippleConstants.maxReelDurationSeconds) {
+        if (duration.inSeconds > SparrowConstants.maxReelDurationSeconds) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
-                  'Video must be ${RippleConstants.maxReelDurationSeconds} seconds or less',
+                  'Video must be ${SparrowConstants.maxReelDurationSeconds} seconds or less',
                 ),
-                backgroundColor: RippleColors.error,
+                backgroundColor: SparrowColors.error,
                 behavior: SnackBarBehavior.floating,
               ),
             );
@@ -81,7 +80,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to pick video: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -126,7 +125,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Please select a video'),
-          backgroundColor: RippleColors.error,
+          backgroundColor: SparrowColors.error,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -144,18 +143,18 @@ class _CreateReelScreenState extends State<CreateReelScreen>
       final fileName = '${currentUserId}_reel_${DateTime.now().millisecondsSinceEpoch}.mp4';
 
       final videoUrl = await SupabaseService().uploadFile(
-        bucket: RippleConstants.bucketReels,
+        bucket: SparrowConstants.bucketReels,
         path: fileName,
         bytes: bytes,
         contentType: 'video/mp4',
       );
 
-      // Generate thumbnail (first frame)
-      String? thumbnailUrl;
-      // TODO: Generate and upload thumbnail
+      // Thumbnail generation is not available offline; the UI falls back
+      // to the video URL.
+      String? thumbnailUrl = null;
 
       // Create reel
-      await SupabaseService().client.from(RippleConstants.tableReels).insert({
+      await SupabaseService().client.from(SparrowConstants.tableReels).insert({
         'user_id': currentUserId,
         'caption': _captionController.text.trim(),
         'video_url': videoUrl,
@@ -178,8 +177,8 @@ class _CreateReelScreenState extends State<CreateReelScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to post reel: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            content: Text('Failed to chirp reel: ${e.toString()}'),
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -244,14 +243,14 @@ class _CreateReelScreenState extends State<CreateReelScreen>
             width: 100,
             height: 100,
             decoration: BoxDecoration(
-              color: RippleColors.surfaceVariant,
+              color: SparrowColors.surfaceVariant,
               shape: BoxShape.circle,
             ),
             child: SvgPicture.asset(
               'assets/icons/video.svg',
               width: 48,
               height: 48,
-              colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+              colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
             ),
           ),
           const SizedBox(height: 24),
@@ -265,7 +264,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
           Text(
             'Select a video to create your first Reel',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: RippleColors.textSecondary,
+              color: SparrowColors.textSecondary,
             ),
           ),
           const SizedBox(height: 32),
@@ -274,7 +273,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
             icon: SvgPicture.asset('assets/icons/video_library.svg', width: 20, height: 20),
             label: const Text('Select Video'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: RippleColors.primary,
+              backgroundColor: SparrowColors.primary,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
             ),
@@ -301,7 +300,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                   ),
                 )
               else
-                Center(child: CircularProgressIndicator(color: RippleColors.primary)),
+                Center(child: CircularProgressIndicator(color: SparrowColors.primary)),
 
               // Trim indicator
               if (_isEditing)
@@ -320,7 +319,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+                    borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
                   ),
                   child: Text(
                     _formatDuration(_videoDuration),
@@ -334,7 +333,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
 
         // Controls
         Container(
-          color: RippleColors.surface,
+          color: SparrowColors.surface,
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
@@ -348,7 +347,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                     label: const Text('Trim Video'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
-                      side: BorderSide(color: RippleColors.border),
+                      side: BorderSide(color: SparrowColors.border),
                     ),
                   ),
                 ),
@@ -361,7 +360,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                       child: ElevatedButton(
                         onPressed: () => setState(() => _isEditing = false),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: RippleColors.surfaceVariant,
+                          backgroundColor: SparrowColors.surfaceVariant,
                         ),
                         child: const Text('Done'),
                       ),
@@ -379,7 +378,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                 style: const TextStyle(color: Colors.white, fontSize: 16),
                 decoration: InputDecoration(
                   hintText: 'Write a caption...',
-                  hintStyle: TextStyle(color: RippleColors.textTertiary),
+                  hintStyle: TextStyle(color: SparrowColors.textTertiary),
                   border: InputBorder.none,
                   counterText: '',
                 ),
@@ -393,13 +392,13 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                 style: const TextStyle(color: Colors.white, fontSize: 16),
                 decoration: InputDecoration(
                   hintText: 'Add music (optional)',
-                  hintStyle: TextStyle(color: RippleColors.textTertiary),
+                  hintStyle: TextStyle(color: SparrowColors.textTertiary),
                   border: InputBorder.none,
                   prefixIcon: SvgPicture.asset(
                     'assets/icons/music.svg',
                     width: 24,
                     height: 24,
-                    colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                    colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
                   ),
                 ),
               ),
@@ -416,11 +415,11 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                         'assets/icons/delete.svg',
                         width: 20,
                         height: 20,
-                        colorFilter: ColorFilter.mode(RippleColors.error, BlendMode.srcIn),
+                        colorFilter: ColorFilter.mode(SparrowColors.error, BlendMode.srcIn),
                       ),
-                      label: Text('Remove', style: TextStyle(color: RippleColors.error)),
+                      label: Text('Remove', style: TextStyle(color: SparrowColors.error)),
                       style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: RippleColors.error),
+                        side: BorderSide(color: SparrowColors.error),
                       ),
                     ),
                   ),
@@ -438,7 +437,7 @@ class _CreateReelScreenState extends State<CreateReelScreen>
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(RippleConstants.borderRadiusLarge),
+        borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
       ),
       child: Column(
         children: [
@@ -465,8 +464,8 @@ class _CreateReelScreenState extends State<CreateReelScreen>
             min: 0.0,
             max: 1.0,
             divisions: 100,
-            activeColor: RippleColors.primary,
-            inactiveColor: RippleColors.border,
+            activeColor: SparrowColors.primary,
+            inactiveColor: SparrowColors.border,
             onChanged: (values) {
               setState(() {
                 _trimStart = values.start;

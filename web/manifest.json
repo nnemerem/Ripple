@@ -1,11 +1,11 @@
 {
-    "name": "BookNest",
-    "short_name": "BookNest",
+    "name": "Sparrow",
+    "short_name": "Sparrow",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#000000",
     "theme_color": "#071A3D",
-    "description": "BookNest by N.O Group \u2014 The Digital Library Ecosystem for Bookworms",
+    "description": "Sparrow by N.O Group — The Chirp Feed Ecosystem",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

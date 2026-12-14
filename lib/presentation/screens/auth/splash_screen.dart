@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter_svg/flutter_svg.dart';
-import '../../config/theme.dart';
-import '../../config/constants.dart';
-import '../../config/router.dart';
-import '../../services/supabase_service.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/services/supabase_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -53,17 +51,21 @@ class _SplashScreenState extends State<SplashScreen>
 
     if (session != null) {
       // Check if user profile exists, if not create it
-      final profile = await SupabaseService().getProfile(session.user.id);
-      if (profile == null) {
-        await SupabaseService().createProfile(
-          userId: session.user.id,
-          username: session.user.userMetadata?['username'] ?? 'user_${session.user.id.substring(0, 8)}',
-          displayName: session.user.userMetadata?['display_name'] ?? 'User',
-        );
+      try {
+        final profile = await SupabaseService().getProfile(session.user.id);
+        if (profile == null) {
+          await SupabaseService().createProfile(
+            userId: session.user.id,
+            username: session.user.userMetadata?['username'] ?? 'user_${session.user.id.substring(0, 8)}',
+            displayName: session.user.userMetadata?['display_name'] ?? 'User',
+          );
+        }
+      } catch (_) {
+        // Profile self-heal is best effort; the session is still valid.
       }
-      context.go(RippleConstants.routeFeed);
+      context.go(SparrowConstants.routeFeed);
     } else {
-      context.go(RippleConstants.routeLogin);
+      context.go(SparrowConstants.routeLogin);
     }
   }
 
@@ -76,7 +78,7 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: RippleColors.background,
+      backgroundColor: SparrowColors.background,
       body: Center(
         child: AnimatedBuilder(
           animation: _animationController,
@@ -88,23 +90,42 @@ class _SplashScreenState extends State<SplashScreen>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // App logo with gradient ring
-                    SvgPicture.asset(
-                      'assets/icons/brand_logo.svg',
-                      width: 100,
-                      height: 100,
+                    // App logo (new wave mark) with soft radial glow
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          width: 160,
+                          height: 160,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: [
+                                SparrowColors.primary.withValues(alpha: 0.28),
+                                Colors.transparent,
+                              ],
+                              center: Alignment.center,
+                              radius: 0.75,
+                            ),
+                          ),
+                        ),
+                        Image.asset(
+                          'assets/icons/app_icon.jpg',
+                          width: 104,
+                          height: 104,
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 24),
                     // App name
                     ShaderMask(
                       shaderCallback: (bounds) => LinearGradient(
-                        colors: RippleColors.brandGradient,
+                        colors: SparrowColors.brandGradient,
                       ).createShader(bounds),
                       child: Text(
-                        RippleConstants.appName,
+                        SparrowConstants.appName,
                         style: const TextStyle(
-                          fontFamily: 'Billabong',
-                          fontSize: 42,
+                                                    fontSize: 42,
                           fontWeight: FontWeight.w400,
                           color: Colors.white,
                           letterSpacing: 1,
@@ -115,7 +136,7 @@ class _SplashScreenState extends State<SplashScreen>
                     Text(
                       'Your Visual Social World',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: RippleColors.textSecondary,
+                        color: SparrowColors.textSecondary,
                       ),
                     ),
                     const SizedBox(height: 48),
@@ -126,7 +147,7 @@ class _SplashScreenState extends State<SplashScreen>
                       child: CircularProgressIndicator(
                         strokeWidth: 2.5,
                         valueColor: AlwaysStoppedAnimation<Color>(
-                          RippleColors.primary,
+                          SparrowColors.primary,
                         ),
                       ),
                     ),

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../config/constants.dart';
+import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/config/theme.dart';
 
 class GuestMode {
   /// Check if current session is in guest mode (anonymous auth)
@@ -21,14 +22,14 @@ class GuestMode {
       
       // Navigate to feed directly
       if (context.mounted) {
-        context.go(RippleConstants.routeFeed);
+        context.go(SparrowConstants.routeFeed);
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to enter guest mode: ${e.toString()}'),
-            backgroundColor: RippleColors.error,
+            content: Text('Failed to enter guest mode. Please try again.'),
+            backgroundColor: SparrowColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -42,12 +43,13 @@ class GuestMode {
       'create_post',
       'create_reel',
       'create_story',
-      'like',
+      'flutter',
       'comment',
       'save',
       'follow',
       'message',
       'edit_profile',
+      'delete',
     ];
     return authRequiredActions.contains(action);
   }
@@ -57,9 +59,9 @@ class GuestMode {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: RippleColors.surface,
+        backgroundColor: SparrowColors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(RippleConstants.borderRadiusXLarge),
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusXLarge),
         ),
         title: const Text('Sign In Required'),
         content: Text(
@@ -74,9 +76,9 @@ class GuestMode {
           ElevatedButton(
             onPressed: () {
               Navigator.pop(context);
-              context.go(RippleConstants.routeLogin);
+              context.go(SparrowConstants.routeLogin);
             },
-            style: ElevatedButton.styleFrom(backgroundColor: RippleColors.primary),
+            style: ElevatedButton.styleFrom(backgroundColor: SparrowColors.primary),
             child: const Text('Sign Up'),
           ),
         ],
@@ -87,7 +89,7 @@ class GuestMode {
   /// Guard for actions that require authentication
   static Future<bool> guardAction(BuildContext context, String action) async {
     if (isGuestMode && requiresAuth(action)) {
-      showAuthRequired(context, action.replace('_', ' '));
+      showAuthRequired(context, action.split('_').join(' '));
       return false;
     }
     return true;
@@ -97,7 +99,7 @@ class GuestMode {
   static Future<void> exitGuestMode(BuildContext context) async {
     await Supabase.instance.client.auth.signOut();
     if (context.mounted) {
-      context.go(RippleConstants.routeLogin);
+      context.go(SparrowConstants.routeLogin);
     }
   }
 

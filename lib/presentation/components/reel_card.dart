@@ -1,35 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:video_player/video_player.dart';
-import 'package:timeago/timeago.dart' as timeago;
 import 'package:flutter_svg/flutter_svg.dart';
-import '../config/theme.dart';
-import '../config/constants.dart';
+import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/constants.dart';
 
-typedef LikeCallback = void Function(String reelId, bool currentlyLiked);
+typedef FlutterCallback = void Function(String reelId, bool currentlyFluttered);
 typedef SaveCallback = void Function(String reelId);
 typedef ShareCallback = void Function(String reelId);
 typedef CommentCallback = void Function(String reelId);
 typedef ProfileTapCallback = void Function(String username);
+typedef ReelSearchCallback = void Function(String query);
 
 class ReelCard extends StatefulWidget {
   final Map<String, dynamic> reel;
   final bool isCurrent;
-  final LikeCallback onLike;
+  final bool isSaved;
+  final FlutterCallback onFlutter;
   final SaveCallback onSave;
   final ShareCallback onShare;
   final CommentCallback onComment;
   final ProfileTapCallback onProfileTap;
+  final ReelSearchCallback onSearch;
 
   const ReelCard({
     super.key,
     required this.reel,
     required this.isCurrent,
-    required this.onLike,
+    this.isSaved = false,
+    required this.onFlutter,
     required this.onSave,
     required this.onShare,
     required this.onComment,
     required this.onProfileTap,
+    required this.onSearch,
   });
 
   @override
@@ -110,18 +114,21 @@ class _ReelCardState extends State<ReelCard> {
     final caption = widget.reel['caption'] as String?;
     final musicTitle = widget.reel['music_title'] as String?;
     final musicArtist = widget.reel['music_artist'] as String?;
-    final likesCount = _getLikesCount();
+    final fluttersCount = _getFluttersCount();
     final commentsCount = _getCommentsCount();
     final isLiked = _getIsLiked();
-    final videoUrl = widget.reel['video_url'] as String?;
     final thumbnailUrl = widget.reel['thumbnail_url'] as String?;
+    final relatedQueries = _relatedSearchQueries(musicTitle, musicArtist, caption);
+    final searchQuery = relatedQueries.isEmpty ? '' : relatedQueries.first;
 
     return GestureDetector(
       onTap: _togglePlayPause,
-      onDoubleTap: () => widget.onLike(
-        widget.reel['id'] as String,
-        isLiked,
-      ),
+      onDoubleTap: () {
+        // Instagram parity: double-tap always flutters; it never unlikes.
+        if (!isLiked) {
+          widget.onFlutter(widget.reel['id'] as String, false);
+        }
+      },
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -140,23 +147,23 @@ class _ReelCardState extends State<ReelCard> {
               width: double.infinity,
               height: double.infinity,
               placeholder: (context, url) => Container(
-                color: RippleColors.surfaceVariant,
+                color: SparrowColors.surfaceVariant,
                 child: Center(
-                  child: CircularProgressIndicator(color: RippleColors.primary),
+                  child: CircularProgressIndicator(color: SparrowColors.primary),
                 ),
               ),
               errorWidget: (context, url, error) => Container(
-                color: RippleColors.surfaceVariant,
+                color: SparrowColors.surfaceVariant,
                 child: SvgPicture.asset(
                   'assets/icons/photo_library.svg',
                   width: 64,
                   height: 64,
-                  colorFilter: ColorFilter.mode(RippleColors.textTertiary, BlendMode.srcIn),
+                  colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
                 ),
               ),
             )
           else
-            Container(color: RippleColors.surfaceVariant),
+            Container(color: SparrowColors.surfaceVariant),
 
           // Gradient overlay at bottom
           Positioned(
@@ -183,7 +190,7 @@ class _ReelCardState extends State<ReelCard> {
             Center(
               child: AnimatedOpacity(
                 opacity: _showControls ? 1.0 : 0.0,
-                duration: RippleConstants.animationFast,
+                duration: SparrowConstants.animationFast,
                 child: Container(
                   width: 80,
                   height: 80,
@@ -201,6 +208,73 @@ class _ReelCardState extends State<ReelCard> {
               ),
             ),
 
+          if (searchQuery.isNotEmpty)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 72,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.64),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => widget.onSearch(searchQuery),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.search, color: Colors.white, size: 21),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Search · $searchQuery',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right, color: Colors.white, size: 22),
+                        ],
+                      ),
+                    ),
+                    if (relatedQueries.length > 1) ...[
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: relatedQueries.skip(1).map((query) => Padding(
+                            padding: const EdgeInsets.only(right: 7),
+                            child: ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: Colors.white.withValues(alpha: 0.12),
+                              side: BorderSide.none,
+                              label: Text(
+                                query,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontSize: 11),
+                              ),
+                              onPressed: () => widget.onSearch(query),
+                            ),
+                          )).toList(),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+
           // Right side actions
           Positioned(
             right: 16,
@@ -208,34 +282,34 @@ class _ReelCardState extends State<ReelCard> {
             child: Column(
               children: [
                 _ActionButton(
-                  icon: profile?['avatar_url'] != null
-                      ? null
-                      : Icons.person_outline,
-                  avatarUrl: profile?['avatar_url'],
-                  label: _formatCount(likesCount),
+                  iconAsset: 'assets/icons/heart.svg',
+                  activeIconAsset: 'assets/icons/heart_filled.svg',
+                  label: _formatCount(fluttersCount),
                   isActive: isLiked,
-                  activeColor: RippleColors.error,
-                  onTap: () => widget.onLike(
+                  activeColor: SparrowColors.error,
+                  onTap: () => widget.onFlutter(
                     widget.reel['id'] as String,
                     isLiked,
                   ),
                 ),
                 const SizedBox(height: 24),
                 _ActionButton(
-                  icon: Icons.chat_bubble_outline,
+                  iconAsset: 'assets/icons/comment.svg',
                   label: _formatCount(commentsCount),
                   onTap: () => widget.onComment(widget.reel['id'] as String),
                 ),
                 const SizedBox(height: 24),
                 _ActionButton(
-                  icon: Icons.send_outlined,
+                  iconAsset: 'assets/icons/send.svg',
                   label: '',
                   onTap: () => widget.onShare(widget.reel['id'] as String),
                 ),
                 const SizedBox(height: 24),
                 _ActionButton(
-                  icon: Icons.bookmark_outline,
+                  iconAsset: 'assets/icons/bookmark.svg',
+                  activeIconAsset: 'assets/icons/bookmark_filled.svg',
                   label: '',
+                  isActive: widget.isSaved,
                   onTap: () => widget.onSave(widget.reel['id'] as String),
                 ),
                 const SizedBox(height: 24),
@@ -264,7 +338,7 @@ class _ReelCardState extends State<ReelCard> {
                     children: [
                       CircleAvatar(
                         radius: 18,
-                        backgroundColor: RippleColors.surfaceVariant,
+                        backgroundColor: SparrowColors.surfaceVariant,
                         backgroundImage: profile?['avatar_url'] != null
                             ? CachedNetworkImageProvider(profile!['avatar_url'])
                             : null,
@@ -339,10 +413,10 @@ class _ReelCardState extends State<ReelCard> {
     );
   }
 
-  int _getLikesCount() {
-    final likes = widget.reel['likes'];
-    if (likes is Map && likes['count'] != null) {
-      return likes['count'] as int;
+  int _getFluttersCount() {
+    final flutters = widget.reel['likes'];
+    if (flutters is Map && flutters['count'] != null) {
+      return flutters['count'] as int;
     }
     return 0;
   }
@@ -363,6 +437,49 @@ class _ReelCardState extends State<ReelCard> {
     return false;
   }
 
+  List<String> _relatedSearchQueries(
+    String? title,
+    String? artist,
+    String? caption,
+  ) {
+    final queries = <String>[];
+    final musicQuery = [title, artist]
+        .whereType<String>()
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .join(' ');
+    if (musicQuery.isNotEmpty) queries.add(musicQuery);
+
+    if (caption != null && caption.trim().isNotEmpty) {
+      final hashtags = RegExp(r'#([A-Za-z0-9_]+)')
+          .allMatches(caption)
+          .map((match) => match.group(1)!)
+          .take(3)
+          .map((tag) => '#$tag');
+      queries.addAll(hashtags);
+
+      final cleanCaption = caption
+          .replaceAll(RegExp(r'#\S+'), '')
+          .replaceAll(RegExp(r'@[\w.]+'), '')
+          .replaceAll(RegExp(r'[\n.!?]+'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (cleanCaption.isNotEmpty) {
+        final phrase = cleanCaption.split(' ').take(6).join(' ');
+        if (phrase.length > 2) queries.add(phrase);
+      }
+    }
+
+    if (queries.isEmpty) return const [];
+    final unique = <String>[];
+    for (final query in queries) {
+      if (!unique.any((existing) => existing.toLowerCase() == query.toLowerCase())) {
+        unique.add(query);
+      }
+    }
+    return unique.take(4).toList();
+  }
+
   String _formatCount(int count) {
     if (count >= 1000000) {
       return '${(count / 1000000).toStringAsFixed(1)}M';
@@ -374,16 +491,16 @@ class _ReelCardState extends State<ReelCard> {
 }
 
 class _ActionButton extends StatelessWidget {
-  final IconData? icon;
-  final String? avatarUrl;
+  final String iconAsset;
+  final String? activeIconAsset;
   final String label;
   final bool isActive;
   final Color activeColor;
   final VoidCallback onTap;
 
   const _ActionButton({
-    this.icon,
-    this.avatarUrl,
+    required this.iconAsset,
+    this.activeIconAsset,
     required this.label,
     this.isActive = false,
     this.activeColor = Colors.white,
@@ -392,34 +509,30 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final asset = isActive && activeIconAsset != null
+        ? activeIconAsset!
+        : iconAsset;
     return GestureDetector(
       onTap: onTap,
       child: Column(
         children: [
-          if (avatarUrl != null)
-            CircleAvatar(
-              radius: 26,
-              backgroundColor: Colors.white.withValues(alpha: 0.2),
-              backgroundImage: CachedNetworkImageProvider(avatarUrl!),
-            )
-          else
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.3),
-                shape: BoxShape.circle,
-              ),
-              child: SvgPicture.asset(
-                'assets/icons/heart.svg',
-                width: 28,
-                height: 28,
-                colorFilter: ColorFilter.mode(
-                  isActive ? activeColor : Colors.white,
-                  BlendMode.srcIn,
-                ),
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.3),
+              shape: BoxShape.circle,
+            ),
+            child: SvgPicture.asset(
+              asset,
+              width: 28,
+              height: 28,
+              colorFilter: ColorFilter.mode(
+                isActive ? activeColor : Colors.white,
+                BlendMode.srcIn,
               ),
             ),
+          ),
           if (label.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
@@ -450,13 +563,23 @@ class _MusicButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        // TODO: Navigate to music page
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            backgroundColor: SparrowColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
+            ),
+            title: const Text('Music'),
+            content: Text('$musicTitle${musicArtist != null ? ' — $musicArtist' : ''}'),
+          ),
+        );
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(RippleConstants.borderRadiusFull),
+          borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -465,7 +588,7 @@ class _MusicButton extends StatelessWidget {
               'assets/icons/music.svg',
               width: 18,
               height: 18,
-              colorFilter: ColorFilter.mode(RippleColors.primary, BlendMode.srcIn),
+              colorFilter: ColorFilter.mode(SparrowColors.primary, BlendMode.srcIn),
             ),
             const SizedBox(width: 6),
             Flexible(

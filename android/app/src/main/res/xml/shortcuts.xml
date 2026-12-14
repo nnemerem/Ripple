@@ -8,9 +8,9 @@
         android:shortcutLongLabel="@string/sc_write_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="booknest://write"
-            android:targetPackage="com.nogroup.booknest"
-            android:targetClass="com.nogroup.booknest.MainActivity"/>
+            android:data="sparrow://write"
+            android:targetPackage="com.n.o_group.sparrow"
+            android:targetClass="com.n.o_group.sparrow.MainActivity"/>
     </shortcut>
     <shortcut
         android:shortcutId="word"
@@ -20,9 +20,9 @@
         android:shortcutLongLabel="@string/sc_word_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="booknest://word"
-            android:targetPackage="com.nogroup.booknest"
-            android:targetClass="com.nogroup.booknest.MainActivity"/>
+            android:data="sparrow://word"
+            android:targetPackage="com.n.o_group.sparrow"
+            android:targetClass="com.n.o_group.sparrow.MainActivity"/>
     </shortcut>
     <shortcut
         android:shortcutId="search"
@@ -32,9 +32,9 @@
         android:shortcutLongLabel="@string/sc_search_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="booknest://search"
-            android:targetPackage="com.nogroup.booknest"
-            android:targetClass="com.nogroup.booknest.MainActivity"/>
+            android:data="sparrow://search"
+            android:targetPackage="com.n.o_group.sparrow"
+            android:targetClass="com.n.o_group.sparrow.MainActivity"/>
     </shortcut>
     <shortcut
         android:shortcutId="wallet"
@@ -44,8 +44,8 @@
         android:shortcutLongLabel="@string/sc_wallet_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="booknest://wallet"
-            android:targetPackage="com.nogroup.booknest"
-            android:targetClass="com.nogroup.booknest.MainActivity"/>
+            android:data="sparrow://wallet"
+            android:targetPackage="com.n.o_group.sparrow"
+            android:targetClass="com.n.o_group.sparrow.MainActivity"/>
     </shortcut>
 </shortcuts>
