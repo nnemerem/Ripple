@@ -263,6 +263,12 @@ class SupabaseService {
     if (target == null) throw StateError('That account could not be found.');
 
     if (target['is_private'] == true) {
+      final existingRequest = await client
+          .from(SparrowConstants.tableFollowRequests)
+          .select('requester_id')
+          .eq('requester_id', currentUserId)
+          .eq('target_id', targetUserId)
+          .maybeSingle();
       await client.from(SparrowConstants.tableFollowRequests).upsert(
         {
           'requester_id': currentUserId,
@@ -272,6 +278,26 @@ class SupabaseService {
         onConflict: 'requester_id,target_id',
         ignoreDuplicates: true,
       );
+      if (existingRequest == null) {
+        try {
+          final myProfile = await getProfile(currentUserId);
+          final myUsername = myProfile?['username'] as String?;
+          if (myUsername != null) {
+            await createNotification(
+              targetUserId: targetUserId,
+              type: 'follow_request',
+              title: '@$myUsername',
+              body: 'requested to follow you',
+              data: {
+                'actor_id': currentUserId,
+                'target_username': myUsername,
+              },
+            );
+          }
+        } catch (_) {
+          // Notification delivery is best effort.
+        }
+      }
       return false;
     }
 

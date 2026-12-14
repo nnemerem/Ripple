@@ -99,7 +99,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       _markOneRead(id, userId);
     }
 
-    if (type == 'post_like' || type == 'post_comment') {
+    if (type == 'follow_request') {
+      context.go(SparrowConstants.routeFollowRequests);
+      return;
+    } else if (type == 'post_like' || type == 'post_comment') {
       final chirpId = data['post_id'] as String?;
       if (chirpId != null && chirpId.isNotEmpty) {
         context.go('${SparrowConstants.routeFeed}/chirp/$chirpId');
@@ -181,6 +184,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'reel_like':
         return 'assets/icons/heart_filled.svg';
       case 'follow':
+      case 'follow_request':
         return 'assets/icons/person_add.svg';
       case 'comment':
       case 'post_comment':
@@ -203,6 +207,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'reel_like':
         return SparrowColors.rose;
       case 'follow':
+      case 'follow_request':
         return SparrowColors.primary;
       case 'comment':
       case 'post_comment':
