@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -108,6 +110,11 @@ class _DmsListScreenState extends State<DmsListScreen> {
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Search message history',
+            icon: const Icon(Icons.search),
+            onPressed: _showMessageSearch,
+          ),
           IconButton(
             icon: SvgPicture.asset(
               'assets/icons/edit.svg',
@@ -220,6 +227,20 @@ class _DmsListScreenState extends State<DmsListScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  void _showMessageSearch() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _MessageHistorySearchSheet(
+        conversations: _conversations,
+        onOpenConversation: (conversationId) {
+          context.go('${SparrowConstants.routeDms}/chat/$conversationId');
+        },
+      ),
     );
   }
 
@@ -929,5 +950,239 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
         ),
       ),
     );
+  }
+}
+
+class _MessageHistorySearchSheet extends StatefulWidget {
+  final List<Map<String, dynamic>> conversations;
+  final ValueChanged<String> onOpenConversation;
+
+  const _MessageHistorySearchSheet({
+    required this.conversations,
+    required this.onOpenConversation,
+  });
+
+  @override
+  State<_MessageHistorySearchSheet> createState() =>
+      _MessageHistorySearchSheetState();
+}
+
+class _MessageHistorySearchSheetState extends State<_MessageHistorySearchSheet> {
+  final TextEditingController _queryController = TextEditingController();
+  Timer? _debounce;
+  List<Map<String, dynamic>> _results = [];
+  bool _isLoading = false;
+  bool _hasSearched = false;
+  bool _hasError = false;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _queryController.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String value) {
+    _debounce?.cancel();
+    final query = value.trim();
+    if (query.length < 2) {
+      setState(() {
+        _results = [];
+        _isLoading = false;
+        _hasError = false;
+        _hasSearched = false;
+      });
+      return;
+    }
+    setState(() {
+      _results = [];
+      _isLoading = true;
+      _hasError = false;
+      _hasSearched = true;
+    });
+    _debounce = Timer(const Duration(milliseconds: 350), () => _search(query));
+  }
+
+  Future<void> _search(String query) async {
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+      _hasSearched = true;
+    });
+    try {
+      final response = await SupabaseService().client
+          .from(SparrowConstants.tableMessages)
+          .select('id, conversation_id, content, created_at')
+          .ilike('content', '%$query%')
+          .order('created_at', ascending: false)
+          .limit(50);
+      if (!mounted || _queryController.text.trim() != query) return;
+      setState(() {
+        _results = List<Map<String, dynamic>>.from(response as List);
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || _queryController.text.trim() != query) return;
+      setState(() {
+        _isLoading = false;
+        _hasError = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final conversationsById = {
+      for (final conversation in widget.conversations)
+        if (conversation['id'] != null)
+          conversation['id'].toString(): conversation,
+    };
+    final visibleResults = _results.where((message) {
+      return conversationsById.containsKey(message['conversation_id']?.toString());
+    }).toList();
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        top: false,
+        child: Container(
+          height: (MediaQuery.of(context).size.height -
+                  MediaQuery.of(context).viewInsets.bottom) *
+              0.78,
+          decoration: BoxDecoration(
+            color: SparrowColors.surface,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(SparrowConstants.borderRadiusXLarge),
+            ),
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 16, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Search message history',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close search',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                  controller: _queryController,
+                  autofocus: true,
+                  onChanged: _onQueryChanged,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Search all your conversations',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _queryController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              _queryController.clear();
+                              _onQueryChanged('');
+                            },
+                            icon: const Icon(Icons.close),
+                          ),
+                    filled: true,
+                    fillColor: SparrowColors.surfaceVariant,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: _isLoading
+                    ? Center(child: CircularProgressIndicator(color: SparrowColors.primary))
+                    : _hasError
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text('Could not search messages.'),
+                                TextButton(
+                                  onPressed: () => _search(_queryController.text.trim()),
+                                  child: const Text('Try again'),
+                                ),
+                              ],
+                            ),
+                          )
+                        : visibleResults.isEmpty
+                            ? Center(
+                                child: Text(
+                                  _hasSearched
+                                      ? 'No matching messages'
+                                      : 'Enter at least two characters to search',
+                                  style: TextStyle(color: SparrowColors.textSecondary),
+                                ),
+                              )
+                            : ListView.separated(
+                                itemCount: visibleResults.length,
+                                separatorBuilder: (_, __) => const Divider(height: 1),
+                                itemBuilder: (context, index) {
+                                  final message = visibleResults[index];
+                                  final conversationId =
+                                      message['conversation_id']?.toString();
+                                  final conversation = conversationsById[conversationId];
+                                  if (conversationId == null || conversation == null) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final date = message['created_at']?.toString();
+                                  return ListTile(
+                                    leading: const CircleAvatar(
+                                      child: Icon(Icons.chat_bubble_outline),
+                                    ),
+                                    title: Text(
+                                      conversationDisplayName(
+                                        conversation,
+                                        currentUserId: SupabaseService().currentUser?.id,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      message['content']?.toString() ?? '',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    trailing: date == null
+                                        ? null
+                                        : Text(
+                                            _formatTimestamp(date),
+                                            style: Theme.of(context).textTheme.labelSmall,
+                                          ),
+                                    onTap: () {
+                                      Navigator.of(context).pop();
+                                      widget.onOpenConversation(conversationId);
+                                    },
+                                  );
+                                },
+                              ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatTimestamp(String timestamp) {
+    try {
+      return timeago.format(DateTime.parse(timestamp), locale: 'en_short');
+    } catch (_) {
+      return '';
+    }
   }
 }
