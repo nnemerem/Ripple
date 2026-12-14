@@ -72,12 +72,12 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     _commentTypingSubscription = SupabaseService().client
         .from(SparrowConstants.tableCommentTypingIndicators)
         .stream(primaryKey: ['content_type', 'content_id', 'user_id'])
-        .eq('content_type', 'chirp')
         .eq('content_id', widget.chirpId)
         .listen((rows) {
       if (!mounted) return;
       setState(() {
         _commentTypers = rows.where((row) =>
+          row['content_type'] == 'chirp' &&
           row['user_id'] != currentUserId &&
           DateTime.tryParse(row['updated_at'] as String? ?? '')
                   ?.isAfter(DateTime.now().subtract(const Duration(seconds: 8))) == true,

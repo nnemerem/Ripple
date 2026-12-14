@@ -73,12 +73,12 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
     _commentTypingSubscription = SupabaseService().client
         .from(SparrowConstants.tableCommentTypingIndicators)
         .stream(primaryKey: ['content_type', 'content_id', 'user_id'])
-        .eq('content_type', 'reel')
         .eq('content_id', widget.reelId)
         .listen((rows) {
       if (!mounted) return;
       setState(() {
         _commentTypers = rows.where((row) =>
+          row['content_type'] == 'reel' &&
           row['user_id'] != currentUserId &&
           DateTime.tryParse(row['updated_at'] as String? ?? '')
                   ?.isAfter(DateTime.now().subtract(const Duration(seconds: 8))) == true,
