@@ -13,6 +13,7 @@ import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
+import 'package:sparrow/core/utils/comment_sort.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
@@ -48,6 +49,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
   final TextEditingController _commentController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _showAllComments = false;
+  String _commentSortMode = 'newest';
   String? _replyingTo; // comment id whose reply input is open
   final Map<String, TextEditingController> _replyControllers = {};
   StreamSubscription<List<Map<String, dynamic>>>? _commentTypingSubscription;
@@ -274,6 +276,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
       });
 
       final topLevel = all.where((c) => c['parent_id'] == null).toList();
+      sortComments(topLevel, mode: _commentSortMode, likeCounts: _commentLikeCounts);
       final repliesByParent = <String, List<Map<String, dynamic>>>{};
       for (final c in all) {
         final pid = c['parent_id'];
@@ -360,6 +363,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
         _commentLikeStatus = likeStatus;
         _commentLikeCounts = likeCounts;
         _commentPinnedStatus = pinnedStatus;
+        sortComments(_topLevelComments, mode: _commentSortMode, likeCounts: _commentLikeCounts);
       });
     }
   }
@@ -375,6 +379,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
       _commentLikeCounts[commentId] = currentlyFluttered
           ? (currentCount - 1).clamp(0, 1000000)
           : currentCount + 1;
+      sortComments(_topLevelComments, mode: _commentSortMode, likeCounts: _commentLikeCounts);
     });
 
     try {
@@ -390,6 +395,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
       setState(() {
         _commentLikeStatus[commentId] = currentlyFluttered;
         _commentLikeCounts[commentId] = currentCount;
+        sortComments(_topLevelComments, mode: _commentSortMode, likeCounts: _commentLikeCounts);
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -926,6 +932,41 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
             ),
             child: Column(
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+                  child: Row(
+                    children: [
+                      Text('Comments', style: Theme.of(context).textTheme.titleSmall),
+                      const Spacer(),
+                      PopupMenuButton<String>(
+                        tooltip: 'Sort comments',
+                        initialValue: _commentSortMode,
+                        onSelected: (mode) => setState(() {
+                          _commentSortMode = mode;
+                          sortComments(_topLevelComments, mode: mode, likeCounts: _commentLikeCounts);
+                        }),
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(value: 'newest', child: Text('Newest first')),
+                          PopupMenuItem(value: 'top', child: Text('Top liked')),
+                          PopupMenuItem(value: 'oldest', child: Text('Oldest first')),
+                        ],
+                        child: Row(
+                          children: [
+                            Text(
+                              switch (_commentSortMode) {
+                                'top' => 'Top liked',
+                                'oldest' => 'Oldest',
+                                _ => 'Newest',
+                              },
+                              style: TextStyle(color: SparrowColors.textSecondary, fontSize: 12),
+                            ),
+                            const Icon(Icons.expand_more, size: 18),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 // Comments list
                 Expanded(
                   child: _isLoadingComments
