@@ -1289,6 +1289,147 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     }, actionName: 'delete');
   }
 
+  Future<void> _editChirp() async {
+    final chirp = _chirp;
+    final userId = SupabaseService().currentUser?.id;
+    if (chirp == null || userId == null || !_isOwner) return;
+
+    final captionController = TextEditingController(text: chirp['caption'] as String? ?? '');
+    final locationController = TextEditingController(text: chirp['location'] as String? ?? '');
+    final media = List<Map<String, dynamic>>.from(
+      (chirp['media'] as List? ?? const [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item)),
+    );
+    final altControllers = media
+        .map((item) => TextEditingController(text: item['alt_text'] as String? ?? ''))
+        .toList();
+    var saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 8, 20, MediaQuery.of(context).viewInsets.bottom + 16),
+            child: SizedBox(
+              height: MediaQuery.of(context).size.height * 0.72,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Edit chirp', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: captionController,
+                    maxLength: 2200,
+                    maxLines: 4,
+                    decoration: const InputDecoration(labelText: 'Caption', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: locationController,
+                    maxLength: 120,
+                    decoration: const InputDecoration(labelText: 'Location', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Media accessibility descriptions', style: Theme.of(context).textTheme.titleSmall),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: media.length,
+                      itemBuilder: (context, index) => Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: TextField(
+                          controller: altControllers[index],
+                          maxLength: 250,
+                          maxLines: 2,
+                          decoration: InputDecoration(
+                            labelText: 'Description for item ${index + 1}',
+                            hintText: 'Describe this media for screen readers',
+                            border: const OutlineInputBorder(),
+                            counterText: '',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            setSheetState(() => saving = true);
+                            final updatedMedia = [
+                              for (var index = 0; index < media.length; index++)
+                                <String, dynamic>{
+                                  ...media[index],
+                                  if (altControllers[index].text.trim().isEmpty)
+                                    'alt_text': null
+                                  else
+                                    'alt_text': altControllers[index].text.trim(),
+                                },
+                            ];
+                            try {
+                              final updatedRow = await SupabaseService().client
+                                  .from(SparrowConstants.tableChirps)
+                                  .update({
+                                    'caption': captionController.text.trim(),
+                                    'location': locationController.text.trim().isEmpty
+                                        ? null
+                                        : locationController.text.trim(),
+                                    'media': updatedMedia,
+                                  })
+                                  .eq('id', widget.chirpId)
+                                  .eq('user_id', userId)
+                                  .select('id')
+                                  .maybeSingle();
+                              if (updatedRow == null) {
+                                throw StateError('Chirp was not updated. Check your connection and permissions.');
+                              }
+                              if (!mounted) return;
+                              setState(() {
+                                _chirp = {
+                                  ..._chirp!,
+                                  'caption': captionController.text.trim(),
+                                  'location': locationController.text.trim().isEmpty
+                                      ? null
+                                      : locationController.text.trim(),
+                                  'media': updatedMedia,
+                                };
+                              });
+                              if (sheetContext.mounted) Navigator.pop(sheetContext);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Chirp updated')),
+                              );
+                            } catch (error) {
+                              if (sheetContext.mounted) {
+                                setSheetState(() => saving = false);
+                                ScaffoldMessenger.of(sheetContext).showSnackBar(
+                                  SnackBar(content: Text('Could not update chirp: $error')),
+                                );
+                              }
+                            }
+                          },
+                    child: saving
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Text('Save changes'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ).whenComplete(() {
+      captionController.dispose();
+      locationController.dispose();
+      for (final controller in altControllers) {
+        controller.dispose();
+      }
+    });
+  }
+
   void _showPostOptions() {
     showModalBottomSheet(
       context: context,
@@ -1334,6 +1475,15 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                   _showAddToCollectionDialog(itemType: 'chirp');
                 },
               ),
+              if (_isOwner)
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('Edit chirp'),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    _editChirp();
+                  },
+                ),
               if (_isOwner)
                 ListTile(
                   leading: SvgPicture.asset(
