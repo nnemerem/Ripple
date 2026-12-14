@@ -22,6 +22,7 @@ void main() {
       expect(SparrowConstants.tableChirps, isNotEmpty);
       expect(SparrowConstants.tableReels, isNotEmpty);
       expect(SparrowConstants.tableFollows, isNotEmpty);
+      expect(SparrowConstants.tableFollowRequests, 'follow_requests');
       expect(SparrowConstants.tableChirpComments, isNotEmpty);
       expect(SparrowConstants.tableReelComments, isNotEmpty);
     });

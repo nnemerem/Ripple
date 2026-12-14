@@ -149,6 +149,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: () => context.go(SparrowConstants.routeRestrictedAccounts),
                 ),
                 _SettingsTile(
+                  iconAsset: 'assets/icons/person_add.svg',
+                  title: 'Follow Requests',
+                  subtitle: 'Review requests to follow your private account',
+                  onTap: () => context.go(SparrowConstants.routeFollowRequests),
+                ),
+                _SettingsTile(
                   iconAsset: 'assets/icons/privacy.svg',
                   title: 'Hidden Words',
                   subtitle: 'Filter comments and messages containing certain words',

@@ -37,6 +37,7 @@ import 'package:sparrow/presentation/screens/profile/settings_screen.dart';
 import 'package:sparrow/presentation/screens/profile/edit_profile_screen.dart';
 import 'package:sparrow/presentation/screens/profile/blocked_accounts_screen.dart';
 import 'package:sparrow/presentation/screens/profile/restricted_accounts_screen.dart';
+import 'package:sparrow/presentation/screens/profile/follow_requests_screen.dart';
 import 'package:sparrow/presentation/screens/notifications/notification_preferences_screen.dart';
 import 'package:sparrow/presentation/screens/profile/deactivate_account_screen.dart';
 import 'package:sparrow/presentation/screens/profile/delete_account_screen.dart';
@@ -185,6 +186,11 @@ final GoRouter appRouter = GoRouter(
                   path: 'restricted-accounts',
                   name: 'restricted-accounts',
                   builder: (context, state) => const RestrictedAccountsScreen(),
+                ),
+                GoRoute(
+                  path: 'follow-requests',
+                  name: 'follow-requests',
+                  builder: (context, state) => const FollowRequestsScreen(),
                 ),
                 GoRoute(
                   path: 'notification-preferences',

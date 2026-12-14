@@ -51,6 +51,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   bool _isSearching = false;
   final Set<String> _followingIds = {};
+  final Set<String> _requestedIds = {};
 
   @override
   void initState() {
@@ -90,8 +91,26 @@ class _SearchScreenState extends State<SearchScreen> {
           );
         });
       }
-    } catch (e) {
-      // Best effort — follow buttons still work
+    } catch (_) {
+      // Best effort — follow buttons still work.
+    }
+
+    try {
+      final requests = await SupabaseService().client
+          .from(SparrowConstants.tableFollowRequests)
+          .select('target_id')
+          .eq('requester_id', currentUserId);
+      if (mounted) {
+        setState(() {
+          _requestedIds.addAll(
+            (requests as List)
+                .map((row) => row['target_id'] as String?)
+                .whereType<String>(),
+          );
+        });
+      }
+    } catch (_) {
+      // Follow-request migration may not yet be deployed.
     }
   }
 
@@ -236,44 +255,43 @@ class _SearchScreenState extends State<SearchScreen> {
     if (targetId == null) return;
 
     final currentlyFollowing = _followingIds.contains(targetId);
-    setState(() {
-      if (currentlyFollowing) {
-        _followingIds.remove(targetId);
-      } else {
-        _followingIds.add(targetId);
-      }
-      _suggested = _suggested.map((u) {
-        if (u['id'] == targetId) {
-          return u..['_optimisticFollowing'] = !currentlyFollowing;
-        }
-        return u;
-      }).toList();
-    });
-
+    final currentlyRequested = _requestedIds.contains(targetId);
     try {
       if (currentlyFollowing) {
         await SupabaseService().unfollowUser(targetId);
+        if (mounted) setState(() => _followingIds.remove(targetId));
+      } else if (currentlyRequested) {
+        await SupabaseService().cancelFollowRequest(targetId);
+        if (mounted) setState(() => _requestedIds.remove(targetId));
       } else {
-        await SupabaseService().followUser(targetId);
-      }
-    } catch (e) {
-      setState(() {
-        if (currentlyFollowing) {
-          _followingIds.add(targetId);
-        } else {
-          _followingIds.remove(targetId);
+        final becameFollowing = await SupabaseService().followUser(targetId);
+        if (mounted) {
+          setState(() {
+            if (becameFollowing) {
+              _followingIds.add(targetId);
+            } else {
+              _requestedIds.add(targetId);
+            }
+          });
         }
-        _suggested = _suggested.map((u) {
-          if (u['id'] == targetId) {
-            return u..['_optimisticFollowing'] = currentlyFollowing;
-          }
-          return u;
-        }).toList();
-      });
+      }
+      if (mounted) {
+        setState(() {
+          _suggested = _suggested.map((u) {
+            if (u['id'] == targetId) {
+              return u
+                ..['_optimisticFollowing'] = _followingIds.contains(targetId)
+                ..['_optimisticRequested'] = _requestedIds.contains(targetId);
+            }
+            return u;
+          }).toList();
+        });
+      }
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Could not update follow status'),
+          const SnackBar(
+            content: Text('Could not update follow status'),
             backgroundColor: SparrowColors.error,
           ),
         );
@@ -524,6 +542,8 @@ class _SearchScreenState extends State<SearchScreen> {
     final id = user['id'] as String?;
     final optimistic = user['_optimisticFollowing'] as bool? ?? false;
     final following = optimistic || _followingIds.contains(id);
+    final requested =
+        (user['_optimisticRequested'] as bool? ?? false) || _requestedIds.contains(id);
 
     return SizedBox(
       width: 120,
@@ -585,9 +605,11 @@ class _SearchScreenState extends State<SearchScreen> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: Text(
-                following ? 'Following' : 'Follow',
+                following ? 'Following' : requested ? 'Requested' : 'Follow',
                 style: TextStyle(
-                  color: following ? SparrowColors.textSecondary : SparrowColors.primary,
+                  color: (following || requested)
+                      ? SparrowColors.textSecondary
+                      : SparrowColors.primary,
                   fontWeight: FontWeight.w600,
                   fontSize: 11,
                 ),
@@ -963,9 +985,16 @@ class _SearchScreenState extends State<SearchScreen> {
       trailing: TextButton(
         onPressed: () => _toggleFollow(user),
         child: Text(
-          _followingIds.contains(user['id']) ? 'Following' : 'Follow',
+          _followingIds.contains(user['id'])
+              ? 'Following'
+              : _requestedIds.contains(user['id'])
+                  ? 'Requested'
+                  : 'Follow',
           style: TextStyle(
-            color: _followingIds.contains(user['id']) ? SparrowColors.textSecondary : SparrowColors.primary,
+            color: (_followingIds.contains(user['id']) ||
+                    _requestedIds.contains(user['id']))
+                ? SparrowColors.textSecondary
+                : SparrowColors.primary,
             fontWeight: FontWeight.w600,
           ),
         ),

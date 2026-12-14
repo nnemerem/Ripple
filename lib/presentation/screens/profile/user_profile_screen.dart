@@ -29,7 +29,12 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   int _followersCount = 0;
   int _followingCount = 0;
   bool _isFollowing = false;
+  bool _followRequested = false;
+  bool _followBusy = false;
   bool _isOwnProfile = false;
+
+  String get _followButtonLabel =>
+      _isFollowing ? 'Following' : _followRequested ? 'Requested' : 'Follow';
 
   @override
   void initState() {
@@ -59,10 +64,10 @@ class _UserProfileScreenState extends State<UserProfileScreen>
 
       final followersCount = await SupabaseService().getFollowersCount(profile['id']);
       final followingCount = await SupabaseService().getFollowingCount(profile['id']);
-      bool isFollowing = false;
+      String followStatus = 'none';
 
       if (!_isOwnProfile && currentUserId != null) {
-        isFollowing = await SupabaseService().isFollowing(profile['id']);
+        followStatus = await SupabaseService().getFollowStatus(profile['id']);
       }
 
       if (mounted) {
@@ -71,7 +76,8 @@ class _UserProfileScreenState extends State<UserProfileScreen>
           _followersCount = followersCount;
           _followingCount = followingCount;
           _postsCount = profile['posts_count'] as int? ?? 0;
-          _isFollowing = isFollowing;
+          _isFollowing = followStatus == 'following';
+          _followRequested = followStatus == 'requested';
           _isLoading = false;
         });
         _loadPosts();
@@ -148,25 +154,43 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   }
 
   Future<void> _toggleFollow() async {
-    if (_profile == null || _isOwnProfile) return;
-
-    setState(() {
-      _isFollowing = !_isFollowing;
-      _followersCount += _isFollowing ? 1 : -1;
-    });
+    if (_profile == null || _isOwnProfile || _followBusy) return;
+    final targetId = _profile!['id'] as String;
+    setState(() => _followBusy = true);
 
     try {
       if (_isFollowing) {
-        await SupabaseService().followUser(_profile!['id']);
+        await SupabaseService().unfollowUser(targetId);
+        if (mounted) {
+          setState(() {
+            _isFollowing = false;
+            if (_followersCount > 0) _followersCount--;
+          });
+        }
+      } else if (_followRequested) {
+        await SupabaseService().cancelFollowRequest(targetId);
+        if (mounted) setState(() => _followRequested = false);
       } else {
-        await SupabaseService().unfollowUser(_profile!['id']);
+        final isFollowing = await SupabaseService().followUser(targetId);
+        if (mounted) {
+          setState(() {
+            _isFollowing = isFollowing;
+            _followRequested = !isFollowing;
+            if (isFollowing) _followersCount++;
+          });
+        }
       }
-    } catch (e) {
-      // Revert on error
-      setState(() {
-        _isFollowing = !_isFollowing;
-        _followersCount += _isFollowing ? 1 : -1;
-      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not update follow status: $error'),
+            backgroundColor: SparrowColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _followBusy = false);
     }
   }
 
@@ -193,24 +217,17 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                 ),
               ]
             : [
-                if (_isFollowing)
-                  IconButton(
-                    icon: SvgPicture.asset(
-                      'assets/icons/person_remove.svg',
-                      width: 26,
-                      height: 26,
-                    ),
-                    onPressed: _toggleFollow,
-                  )
-                else
-                  IconButton(
-                    icon: SvgPicture.asset(
-                      'assets/icons/person_add.svg',
-                      width: 26,
-                      height: 26,
-                    ),
-                    onPressed: _toggleFollow,
+                IconButton(
+                  tooltip: _followButtonLabel,
+                  icon: Icon(
+                    _isFollowing
+                        ? Icons.person_remove_alt_1_outlined
+                        : _followRequested
+                            ? Icons.hourglass_top_rounded
+                            : Icons.person_add_alt_1_outlined,
                   ),
+                  onPressed: _followBusy ? null : _toggleFollow,
+                ),
                 IconButton(
                   icon: SvgPicture.asset(
                     'assets/icons/more_vert.svg',
@@ -425,11 +442,15 @@ class _UserProfileScreenState extends State<UserProfileScreen>
         children: [
           Expanded(
             child: ElevatedButton(
-              onPressed: _toggleFollow,
+              onPressed: _followBusy ? null : _toggleFollow,
               style: ElevatedButton.styleFrom(
-                backgroundColor: _isFollowing ? SparrowColors.surfaceVariant : SparrowColors.primary,
-                foregroundColor: _isFollowing ? SparrowColors.textPrimary : SparrowColors.textOnPrimary,
-                side: _isFollowing
+                backgroundColor: (_isFollowing || _followRequested)
+                    ? SparrowColors.surfaceVariant
+                    : SparrowColors.primary,
+                foregroundColor: (_isFollowing || _followRequested)
+                    ? SparrowColors.textPrimary
+                    : SparrowColors.textOnPrimary,
+                side: (_isFollowing || _followRequested)
                     ? BorderSide(color: SparrowColors.border, width: 1)
                     : BorderSide.none,
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -437,7 +458,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                   borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusFull),
                 ),
               ),
-              child: Text(_isFollowing ? 'Following' : 'Follow'),
+              child: Text(_followButtonLabel),
             ),
           ),
           const SizedBox(width: 12),

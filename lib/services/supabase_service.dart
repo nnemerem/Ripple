@@ -246,36 +246,118 @@ class SupabaseService {
     return MediaService.getPublicUrl(bucket: bucket, path: path);
   }
 
-  // Follow/unfollow user
-  Future<void> followUser(String targetUserId) async {
-    final currentUserId = currentUser!.id;
+  // Follow a public account immediately; private accounts receive a request.
+  // Returns true when a follow is active and false when it is pending.
+  Future<bool> followUser(String targetUserId) async {
+    final currentUserId = currentUser?.id;
+    if (currentUserId == null) throw StateError('Sign in to follow accounts.');
+    if (currentUserId == targetUserId) {
+      throw ArgumentError('You cannot follow your own account.');
+    }
+
+    final target = await client
+        .from(SparrowConstants.tableProfiles)
+        .select('is_private')
+        .eq('id', targetUserId)
+        .maybeSingle();
+    if (target == null) throw StateError('That account could not be found.');
+
+    if (target['is_private'] == true) {
+      await client.from(SparrowConstants.tableFollowRequests).upsert(
+        {
+          'requester_id': currentUserId,
+          'target_id': targetUserId,
+          'created_at': DateTime.now().toIso8601String(),
+        },
+        onConflict: 'requester_id,target_id',
+        ignoreDuplicates: true,
+      );
+      return false;
+    }
+
     await client.from(SparrowConstants.tableFollows).upsert({
       'follower_id': currentUserId,
       'following_id': targetUserId,
       'created_at': DateTime.now().toIso8601String(),
-    });
+    }, onConflict: 'follower_id,following_id');
 
-    // Notify the followed user (best effort — never breaks the action)
-    if (currentUserId != targetUserId) {
-      try {
-        final myProfile = await getProfile(currentUserId);
-        final myUsername = myProfile?['username'] as String?;
-        if (myUsername != null) {
-          await createNotification(
-            targetUserId: targetUserId,
-            type: 'follow',
-            title: '@$myUsername',
-            body: 'started following you',
-            data: {
-              'actor_id': currentUserId,
-              'target_username': myUsername,
-            },
-          );
-        }
-      } catch (e) {
-        // Notification failures are non-fatal
+    try {
+      final myProfile = await getProfile(currentUserId);
+      final myUsername = myProfile?['username'] as String?;
+      if (myUsername != null) {
+        await createNotification(
+          targetUserId: targetUserId,
+          type: 'follow',
+          title: '@$myUsername',
+          body: 'started following you',
+          data: {'actor_id': currentUserId, 'target_username': myUsername},
+        );
       }
+    } catch (_) {
+      // Notification failures are non-fatal.
     }
+    return true;
+  }
+
+  Future<String> getFollowStatus(String targetUserId) async {
+    final userId = currentUser?.id;
+    if (userId == null) return 'none';
+    if (await isFollowing(targetUserId)) return 'following';
+    final request = await client
+        .from(SparrowConstants.tableFollowRequests)
+        .select('requester_id')
+        .eq('requester_id', userId)
+        .eq('target_id', targetUserId)
+        .maybeSingle();
+    return request == null ? 'none' : 'requested';
+  }
+
+  Future<void> cancelFollowRequest(String targetUserId) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to manage follow requests.');
+    await client
+        .from(SparrowConstants.tableFollowRequests)
+        .delete()
+        .eq('requester_id', userId)
+        .eq('target_id', targetUserId);
+  }
+
+  Future<List<Map<String, dynamic>>> getIncomingFollowRequests() async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to view follow requests.');
+    final rows = await client
+        .from(SparrowConstants.tableFollowRequests)
+        .select('requester_id, created_at, requester:profiles!follow_requests_requester_id_fkey(id, username, display_name, avatar_url)')
+        .eq('target_id', userId)
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> acceptFollowRequest(String requesterId) async {
+    await client.rpc(
+      'accept_follow_request',
+      params: {'p_requester_id': requesterId},
+    );
+  }
+
+  Future<void> rejectFollowRequest(String requesterId) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to manage follow requests.');
+    await client
+        .from(SparrowConstants.tableFollowRequests)
+        .delete()
+        .eq('requester_id', requesterId)
+        .eq('target_id', userId);
+  }
+
+  Future<void> removeFollower(String followerId) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to manage followers.');
+    await client
+        .from(SparrowConstants.tableFollows)
+        .delete()
+        .eq('follower_id', followerId)
+        .eq('following_id', userId);
   }
 
   Future<void> unfollowUser(String targetUserId) async {

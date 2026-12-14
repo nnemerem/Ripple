@@ -40,6 +40,7 @@ class SparrowConstants {
   static const String routeNotifications = '/notifications';
   static const String routeBlockedAccounts = '/profile/blocked-accounts';
   static const String routeRestrictedAccounts = '/profile/restricted-accounts';
+  static const String routeFollowRequests = '/profile/follow-requests';
   static const String routeNotificationPreferences =
       '/profile/notification-preferences';
   static const String routeDeactivateAccount = '/profile/deactivate-account';
@@ -70,6 +71,7 @@ class SparrowConstants {
   static const String tableReels = 'reels';
   static const String tableStories = 'stories';
   static const String tableFollows = 'follows';
+  static const String tableFollowRequests = 'follow_requests';
   static const String tableChirpComments = 'post_comments';
   static const String tableReelComments = 'reel_comments';
   static const String tableMessages = 'messages';
