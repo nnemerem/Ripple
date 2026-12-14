@@ -64,4 +64,13 @@ void main() {
       expect(prefs.pushEnabled, true);
     });
   });
+
+  group('AppPreferencesService.typingIndicator', () {
+    test('defaults to the standard typing label and animation', () {
+      final prefs = AppPreferencesService();
+      expect(prefs.typingIndicatorText, 'is typing...');
+      expect(prefs.typingIndicatorEmoji, '');
+      expect(prefs.typingIndicatorAnimation, 'dots');
+    });
+  });
 }

@@ -71,8 +71,9 @@ void main() {
       expect(SparrowConstants.routeLegalPolicy, '/profile/legal/:policy');
     });
 
-    test('preferences route is defined', () {
+    test('preferences routes are defined', () {
       expect(SparrowConstants.routeAppPreferences, '/profile/preferences');
+      expect(SparrowConstants.routeTypingIndicator, '/profile/typing-indicator');
     });
 
     test('notification preferences route is defined', () {

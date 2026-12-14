@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
@@ -84,6 +85,17 @@ class _AppPreferencesScreenState extends State<AppPreferencesScreen> {
               await _prefs.setReducedMotion(v);
               setState(() {});
             },
+          ),
+
+          const SizedBox(height: 24),
+
+          // Messaging
+          _buildSectionHeader('Messaging'),
+          _PreferenceTile(
+            iconAsset: 'assets/icons/chat.svg',
+            title: 'Typing Indicator',
+            subtitle: 'Customize the message people see while you type',
+            onTap: () => context.go(SparrowConstants.routeTypingIndicator),
           ),
 
           const SizedBox(height: 24),

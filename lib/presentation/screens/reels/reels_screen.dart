@@ -263,6 +263,10 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
     context.go('/user/$username');
   }
 
+  void _onSearchRelated(String query) {
+    context.go('${SparrowConstants.routeSearch}?q=${Uri.encodeQueryComponent(query)}');
+  }
+
   @override
   Widget build(BuildContext context) {
     final isGuest = GuestMode.isGuestMode;
@@ -295,6 +299,7 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
                   onShare: _onShareReel,
                   onComment: _onCommentReel,
                   onProfileTap: _onProfileTap,
+                  onSearch: _onSearchRelated,
                 );
               },
             ),

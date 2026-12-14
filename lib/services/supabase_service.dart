@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/media_service.dart';
+import 'package:sparrow/core/services/app_preferences_service.dart';
 
 /// Raised when the app is built without valid Supabase configuration
 /// (missing/placeholder SUPABASE_URL or SUPABASE_ANON_KEY at build time).
@@ -1903,10 +1904,14 @@ class SupabaseService {
   Future<void> setTyping(String conversationId, bool isTyping) async {
     final currentUserId = currentUser!.id;
     if (isTyping) {
+      final preferences = AppPreferencesService();
       await client.from(SparrowConstants.tableTypingIndicators).upsert({
         'conversation_id': conversationId,
         'user_id': currentUserId,
         'updated_at': DateTime.now().toIso8601String(),
+        'indicator_text': preferences.typingIndicatorText,
+        'indicator_emoji': preferences.typingIndicatorEmoji,
+        'indicator_animation': preferences.typingIndicatorAnimation,
       }, onConflict: 'conversation_id, user_id');
     } else {
       await client.from(SparrowConstants.tableTypingIndicators).delete()

@@ -48,6 +48,7 @@ class SparrowConstants {
   static const String routeHiddenWords = '/profile/hidden-words';
   static const String routeCommentFilters = '/profile/comment-filters';
   static const String routeAppPreferences = '/profile/preferences';
+  static const String routeTypingIndicator = '/profile/typing-indicator';
 
   // Legal routes (Settings → About → Legal)
   static const String routeLegalPolicies = '/profile/legal';

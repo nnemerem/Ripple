@@ -34,6 +34,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // Typing indicator state
   final Set<String> _typingUsers = {};
+  final Map<String, Map<String, dynamic>> _typingStyles = {};
   StreamSubscription<List<Map<String, dynamic>>>? _typingStreamSubscription;
 
   // Message being edited (null = not editing)
@@ -188,10 +189,12 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       setState(() {
         _typingUsers.clear();
+        _typingStyles.clear();
         for (final row in data) {
           final userId = row['user_id'] as String?;
           if (userId != null && userId != currentUserId) {
             _typingUsers.add(userId);
+            _typingStyles[userId] = row;
           }
         }
       });
@@ -916,35 +919,50 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             // Typing indicator
             if (_typingUsers.isNotEmpty)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ..._typingUsers.take(3).map((userId) {
-                      return Container(
-                        width: 7,
-                        height: 7,
-                        margin: const EdgeInsets.only(right: 2),
-                        decoration: BoxDecoration(
-                          color: SparrowColors.primary,
-                          shape: BoxShape.circle,
+              Builder(builder: (context) {
+                final firstUser = _typingUsers.first;
+                final style = _typingStyles[firstUser] ?? const {};
+                final customText = style['indicator_text'] as String?;
+                final customEmoji = style['indicator_emoji'] as String? ?? '';
+                final animation = style['indicator_animation'] as String? ?? 'dots';
+                final label = _typingUsers.length > 3
+                    ? '${_typingUsers.length} people typing'
+                    : '${_getUserName(firstUser)} ${customText?.trim().isNotEmpty == true ? customText : 'is typing...'}';
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (animation != 'none') ...[
+                        ...List.generate(3, (index) => Container(
+                          width: 6,
+                          height: 6,
+                          margin: const EdgeInsets.only(right: 3),
+                          decoration: BoxDecoration(
+                            color: SparrowColors.primary.withValues(
+                              alpha: animation == 'pulse' && index == 1 ? 0.45 : 1,
+                            ),
+                            shape: BoxShape.circle,
+                          ),
+                        )),
+                        const SizedBox(width: 4),
+                      ],
+                      if (customEmoji.isNotEmpty) ...[
+                        Text(customEmoji, style: const TextStyle(fontSize: 13)),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: SparrowColors.textTertiary,
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
                         ),
-                      );
-                    }),
-                    Text(
-                      _typingUsers.length > 3
-                          ? '${_typingUsers.length} people typing'
-                          : '${_typingUsers.map((u) => _getUserName(u)).take(2).join(', ')} typing...',
-                      style: TextStyle(
-                        color: SparrowColors.textTertiary,
-                        fontSize: 11,
-                        fontStyle: FontStyle.italic,
                       ),
-                    ),
-                  ],
-                ),
-              ),
+                    ],
+                  ),
+                );
+              }),
 
             // Reply / edit bar
             if (_replyTarget != null || _editingMessageId != null)

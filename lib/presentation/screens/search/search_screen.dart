@@ -10,7 +10,9 @@ import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  final String initialQuery;
+
+  const SearchScreen({super.key, this.initialQuery = ''});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -56,8 +58,10 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
+    _searchController.text = widget.initialQuery;
     _focusNode.requestFocus();
     _searchController.addListener(_onSearchChanged);
+    if (widget.initialQuery.trim().isNotEmpty) _onSearchChanged();
     _loadFollowingIds();
     _loadDiscovery();
   }

@@ -22,6 +22,7 @@ import 'package:sparrow/presentation/screens/search/search_screen.dart';
 import 'package:sparrow/presentation/screens/profile/hidden_words_screen.dart';
 import 'package:sparrow/presentation/screens/profile/comment_filters_screen.dart';
 import 'package:sparrow/presentation/screens/profile/app_preferences_screen.dart';
+import 'package:sparrow/presentation/screens/profile/typing_indicator_settings_screen.dart';
 import 'package:sparrow/presentation/screens/profile/story_viewers_screen.dart';
 import 'package:sparrow/presentation/screens/moderation/report_screen.dart';
 import 'package:sparrow/presentation/screens/moderation/appeals_screen.dart';
@@ -224,6 +225,11 @@ final GoRouter appRouter = GoRouter(
                   builder: (context, state) => const AppPreferencesScreen(),
                 ),
                 GoRoute(
+                  path: 'typing-indicator',
+                  name: 'typing-indicator',
+                  builder: (context, state) => const TypingIndicatorSettingsScreen(),
+                ),
+                GoRoute(
                   path: 'story-viewers/:storyId',
                   name: 'story-viewers',
                   builder: (context, state) => StoryViewersScreen(
@@ -303,7 +309,9 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: SparrowConstants.routeSearch,
       name: 'search',
-      builder: (context, state) => const SearchScreen(),
+      builder: (context, state) => SearchScreen(
+        initialQuery: state.uri.queryParameters['q'] ?? '',
+      ),
     ),
 
     // Notifications route

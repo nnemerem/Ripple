@@ -10,6 +10,7 @@ typedef SaveCallback = void Function(String reelId);
 typedef ShareCallback = void Function(String reelId);
 typedef CommentCallback = void Function(String reelId);
 typedef ProfileTapCallback = void Function(String username);
+typedef ReelSearchCallback = void Function(String query);
 
 class ReelCard extends StatefulWidget {
   final Map<String, dynamic> reel;
@@ -20,6 +21,7 @@ class ReelCard extends StatefulWidget {
   final ShareCallback onShare;
   final CommentCallback onComment;
   final ProfileTapCallback onProfileTap;
+  final ReelSearchCallback onSearch;
 
   const ReelCard({
     super.key,
@@ -31,6 +33,7 @@ class ReelCard extends StatefulWidget {
     required this.onShare,
     required this.onComment,
     required this.onProfileTap,
+    required this.onSearch,
   });
 
   @override
@@ -115,6 +118,7 @@ class _ReelCardState extends State<ReelCard> {
     final commentsCount = _getCommentsCount();
     final isLiked = _getIsLiked();
     final thumbnailUrl = widget.reel['thumbnail_url'] as String?;
+    final searchQuery = _relatedSearchQuery(musicTitle, musicArtist, caption);
 
     return GestureDetector(
       onTap: _togglePlayPause,
@@ -198,6 +202,44 @@ class _ReelCardState extends State<ReelCard> {
                     width: 40,
                     height: 40,
                     colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
+                  ),
+                ),
+              ),
+            ),
+
+          if (searchQuery.isNotEmpty)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 72,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => widget.onSearch(searchQuery),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.search, color: Colors.white, size: 21),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Search · $searchQuery',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, color: Colors.white, size: 22),
+                    ],
                   ),
                 ),
               ),
@@ -363,6 +405,20 @@ class _ReelCardState extends State<ReelCard> {
       return isLiked.isNotEmpty;
     }
     return false;
+  }
+
+  String _relatedSearchQuery(String? title, String? artist, String? caption) {
+    final musicQuery = [title, artist]
+        .whereType<String>()
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .join(' ');
+    if (musicQuery.isNotEmpty) return musicQuery;
+    if (caption == null) return '';
+
+    final firstLine = caption.split(RegExp(r'[\n.!?]')).first.trim();
+    final words = firstLine.split(RegExp(r'\s+')).where((word) => word.isNotEmpty);
+    return words.take(8).join(' ');
   }
 
   String _formatCount(int count) {

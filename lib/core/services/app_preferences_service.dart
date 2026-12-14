@@ -36,6 +36,10 @@ class AppPreferencesService {
   /// Whether push notifications are enabled at the app level.
   bool get pushEnabled => _readBool('push_enabled', true);
 
+  String get typingIndicatorText => _readString('typing_indicator_text', 'is typing...');
+  String get typingIndicatorEmoji => _readString('typing_indicator_emoji', '');
+  String get typingIndicatorAnimation => _readString('typing_indicator_animation', 'dots');
+
   /// Initialise Hive and open the preferences box.
   Future<void> init() async {
     if (_initialized) return;
@@ -131,6 +135,18 @@ class AppPreferencesService {
 
   Future<void> setPushEnabled(bool value) async {
     await _writeBool('push_enabled', value);
+  }
+
+  Future<void> setTypingIndicatorText(String value) async {
+    await _writeString('typing_indicator_text', value.trim().isEmpty ? 'is typing...' : value.trim());
+  }
+
+  Future<void> setTypingIndicatorEmoji(String value) async {
+    await _writeString('typing_indicator_emoji', value);
+  }
+
+  Future<void> setTypingIndicatorAnimation(String value) async {
+    await _writeString('typing_indicator_animation', value);
   }
 
   /// Returns a human-readable label for the current theme mode.
