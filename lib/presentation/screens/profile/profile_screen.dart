@@ -8,6 +8,7 @@ import 'package:sparrow/config/router.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
+import 'package:sparrow/core/utils/chirp_sort.dart';
 import 'package:sparrow/presentation/components/followers_list_sheet.dart';
 import 'package:sparrow/presentation/components/update_banner.dart';
 import 'package:sparrow/presentation/components/share_sheet.dart';
@@ -109,10 +110,12 @@ class _ProfileScreenState extends State<ProfileScreen>
           .select()
           .eq('user_id', currentUserId)
           .order('created_at', ascending: false);
+      final chirps = List<Map<String, dynamic>>.from(response);
+      sortChirpsForProfile(chirps);
 
       if (mounted) {
         setState(() {
-          _chirps = List<Map<String, dynamic>>.from(response);
+          _chirps = chirps;
         });
       }
     } catch (e) {
@@ -1000,6 +1003,36 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
+  Future<void> _toggleChirpPin(Map<String, dynamic> chirp) async {
+    final userId = SupabaseService().currentUser?.id;
+    final chirpId = chirp['id'] as String?;
+    if (userId == null || chirpId == null || chirp['user_id'] != userId) return;
+    final wasPinned = chirp['pinned_at'] != null;
+    try {
+      final pinnedAt = await SupabaseService().client.rpc(
+        'set_profile_chirp_pin',
+        params: {'p_chirp_id': chirpId, 'p_is_pinned': !wasPinned},
+      );
+      if (!mounted) return;
+      final updated = Map<String, dynamic>.from(chirp)..['pinned_at'] = pinnedAt;
+      setState(() {
+        _chirps = _chirps
+            .map((item) => item['id'] == chirpId ? updated : item)
+            .toList();
+        sortChirpsForProfile(_chirps);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(wasPinned ? 'Removed from profile pins' : 'Pinned to your profile')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update pin: $error')),
+        );
+      }
+    }
+  }
+
   Widget _buildGridItem(Map<String, dynamic> chirp) {
     final mediaUrls = _getMediaUrls(chirp);
     if (mediaUrls.isEmpty) return const SizedBox.shrink();
@@ -1038,6 +1071,26 @@ class _ProfileScreenState extends State<ProfileScreen>
               ),
             ),
           ),
+          if (chirp['user_id'] == SupabaseService().currentUser?.id)
+            Positioned(
+              top: 2,
+              left: 2,
+              child: Material(
+                color: Colors.black.withValues(alpha: 0.65),
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: chirp['pinned_at'] != null ? 'Unpin from profile' : 'Pin to profile',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  onPressed: () => _toggleChirpPin(chirp),
+                  icon: Icon(
+                    Icons.push_pin,
+                    size: 18,
+                    color: chirp['pinned_at'] != null ? SparrowColors.primary : Colors.white,
+                  ),
+                ),
+              ),
+            ),
           if (isVideo)
             Positioned(
               bottom: 4,
