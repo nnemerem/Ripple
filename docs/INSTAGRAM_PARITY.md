@@ -1,100 +1,114 @@
-# Instagram Parity — PRD + Roadmap
+# Sparrow social-feature parity tracker
 
-**Purpose:** maintain the 25-module implementation tracker: verified code already present, what still blocks parity, and what needs real-device/backend validation. This is a scope tracker, not a claim of full Instagram parity.
+**Purpose:** a practical, evidence-based tracker for social-network feature coverage. This is a product scope and verification plan—not a claim that Sparrow is equivalent to Instagram or production-ready.
 
-**Verification note:** statuses below are source-level estimates, not end-to-end certification. Supabase schema/deployment, third-party credentials, device behavior, and production operations must be verified against the active Sparrow project before a feature is called complete.
+**Last source review:** 2026-11-22. The feature inventory describes code/UI found in this repository. It does **not** certify a deployed Supabase project, RLS behavior, third-party configuration, production operations, or real-device behavior. Recheck source and CI when updating this document; mark an item functionally verified only after its end-to-end acceptance checks pass.
 
-**Levels:**
+## How to read this tracker
 
-- **Level 1 — Visual:** screens, navigation, interaction states, accessibility, responsive behavior.
-- **Level 2 — Functional:** complete, tested user journeys backed by the active database and policies.
-- **Level 3 — Platform:** production moderation, recommendations, analytics, media processing, operations, and scale.
+- **Present (source):** implementation exists in this repository; integration and deployment are not implied.
+- **Partial:** some necessary user-facing or service surfaces exist, but meaningful gaps remain.
+- **Not implemented:** no meaningful implementation was identified in the source review.
+- **Verification required:** deployment, security, real-device, or operational validation remains outstanding.
 
-Percentages are intentionally omitted until the full checklist can be verified against a running backend and devices.
+This tracker intentionally uses no completion percentages: a percentage would imply a measurable denominator and verified behavior that this source review does not provide.
 
----
+## Feature inventory
 
-## Honest status by module
-
-> Sources: `lib/presentation/**`, `lib/services/**`, `lib/core/**`, `lib/config/**`, `web/`, `.github/workflows/**`, `supabase/migrations/**`, `pubspec.yaml`, and `test/`. Code presence is not proof that the active backend has migrations applied.
-
-| # | Module | Est. status | What exists today (verified) | What's missing |
+| # | Area | Source status | Present in the repository | Main gaps / acceptance checks |
 |---|---|---|---|---|
-| 01 | Authentication & Accounts | **🟡 ~65%** | Email/password sign-up and login; dedicated email-confirmation screen with resend cooldown; unconfirmed-login recovery; password reset email; profile creation deferred until an authenticated session and repaired only when missing after confirmed login; guest mode; session restore; auth guards; mapped backend errors. | Real-project end-to-end auth verification; OAuth providers; MFA/passkeys; trusted-device and session controls; password-reset deep-link completion; server-backed account deactivation/deletion. |
-| 02 | User Profiles | **🟡 ~70%** | Avatar, username, display name, bio, website, profile tabs/edit/share, up to three pinned Chirps on profiles, private-account setting, blocked/restricted account screens, profile reviews/ratings with helpful votes and reviewer-owned edit/delete controls, and profile navigation. | QR codes; reliable public web profile URLs; complete followers/following management and requests; device/backend verification. |
-| 03 | Home Feed | **🟡 ~60%** | Following/Favorites feeds, pull-to-refresh, infinite scroll, paginated posts (10/page), unread-notification badge, story bar (one ring per user, viewed dimming, hide-on-report), shimmer skeleton loaders, empty state. | Suggested posts, algorithmic ranking, sponsored posts, hide-post, "not interested", full "suggested" feed. |
-| 04 | Posts & Publishing | **🟡 ~70%** | Photo/carousel/video chirps, captions, hashtag suggestions, deletion, device-local Chirp drafts (auto-save, resume, delete, media retention), owner editing for captions, locations and per-media accessibility descriptions, threaded reply service/UI, saved collections and collection UI, guest guard. | People tagging, cross-posting, audience controls, structured geolocation; verify media upload and database policies on active project. |
-| 05 | Stories | **🟡 ~65%** | Photo/video/text stories, drawing/text/emoji elements, 24-hour expiry, paced viewer, viewed state, story creation and viewer list, story replies delivered to DMs, poll voting with live vote distribution, question responses with owner inbox/notifications, Close Friends audience selector, quick emoji reactions with owner notifications. | Mentions, location/music stickers, highlights; apply story-response and audience migrations and validate privacy policies end-to-end. |
-| 06 | Reels | **🟡 ~40%** | Reels feed (PageView), reel detail, like/save, thumbnails, video playback with aspect-ratio centering, comments list (count on reels), contextual search prompt on reels linked to prefilled search, creator-selected reel cover images. | Video trimming/editing, audio library, original audio, voiceovers, speed controls, effects/filters, transitions, captions burn-in, cover images (thumbnail exists — need to verify 2nd-pass upload path), Remix, collaboration, insights. |
-| 07 | Interactions | **🟡 ~85%** | Like/unlike, double-tap like (animated heart burst), comments + add comments, share links, save/bookmark, comments count preview, comment deletion, comment-reply schema + service layer, reply UI on post + reel detail, contextual related-search chips in Chirp/Reel comment composers, custom realtime comment-typing indicators, saved collections, comment likes/reactions, mentions, pinning and reposts; selectable newest/top-liked/oldest comment ordering with local preference persistence. | Apply comment-typing migration; verify realtime, RLS, notifications and all interaction flows against an active backend/device. |
-| 08 | Direct Messaging | **🟡 ~65%** | 1:1 text/image chat, realtime updates, read receipts, reactions, replies, edit/delete, typing indicators with custom text, emoji, color, animated dots/pulse styles, conversation list and guest guard. | Groups/admin, voice/video notes, forwarding, disappearing messages, online status, message requests, pinned chats, search; apply the custom typing migration and verify RLS/realtime on active project. |
-| 09 | Explore & Search | **🟢 ~80%** | Explore page (For You / Following / Reels tabs, grid layout with 2/3 columns toggle), search users, posts, reels (`ilike`), follow/unfollow from results, skeletons, **search by hashtag, location, audio**, **suggested accounts**, **trending posts**, **recent searches** with clear-all. | Hashtag/location/audio result deep-links; trending ranking signals; location/audio result detail pages. |
-| 10 | Notifications | **🟡 ~65%** | In-app likes/comments/follows/mentions/reactions notifications, unread badge/list, searchable category filters, individual and bulk read controls, paginated history, refresh without implicitly clearing unread state, deep links and per-category preference UI/persistence. | Device push delivery and permission/token lifecycle; message/live notifications; retention policy; verify server-side notification creation policies. |
-| 11 | Following | **🟡 ~50%** | Follow/unfollow, private-account follow requests with pending/cancel/accept/reject flows and request inbox, remove follower, Close Friends list management, Favorites list with a dedicated prioritized feed, follower/following counts and profile stats. | Mutual-follower surfacing, activity-status controls; apply social migrations to the active project and validate RLS. |
-| 12 | Audio & Music | **🔴 ~10%** | Music title/artist text attached to reels (stored, not used for discovery). | Music discovery, audio search, trending sounds, save audio, use audio in reels with attribution, audio pages. |
-| 13 | Live Streaming | **🔴 ~0%** | — | Start/join live, live comments, reactions, guests, moderation, viewers, replay, notifications. |
-| 14 | Shopping & Monetization | **🔴 ~0%** | — | Product tagging, shopping catalog, subscriptions, partnerships, branded content, gifts, monetization, payouts. |
-| 15 | Privacy & Safety | **🟡 ~70%** | Reports/appeals UI and schema, hide story, auth/guest guards, private account, block/restrict, hidden words and comment filters with screens/services. | Moderation operations and enforcement, message/mention/tag controls, sensitive-content controls, account security checks; validate all RLS rules against deployed schema. |
-| 16 | Settings & Preferences | **🟡 ~70%** | App preferences persisted locally (theme, notification categories), profile/settings flows, private account, data export UI, privacy/safety and legal screens, logout. | Device push wiring, localization/accessibility/data-usage controls, account center; backend-backed preference sync and account actions. |
-| 17 | Content Moderation | **🟡 ~45%** | Report, moderation queue, appeals screens, report/appeal schema and service methods. | Production moderator authorization/workflow, enforcement actions, spam detection, audit trail and user-removal notifications; screens alone are not a live moderation system. |
-| 18 | Creator & Professional Tools | **🟡 ~50%** | Dashboard, insights, scheduled-content and account-switching screens/routes. | Replace demo/static data with production metrics; server-side scheduling/publishing, authorization and analytics pipeline. |
-| 19 | Video & Media Infrastructure | **🟡 ~40%** | Media delivery layer (`MediaService` with `supabase`/`cloudflare`/`cloudinary` providers, build-time dart-define), `cached_network_image` for avatars + posts, Cloudinary/Cloudflare target architecture documented (`docs/MEDIA_PIPELINE.md`). | Cloudinary transforms not wired server-side, video transcoding, adaptive streaming, upload retry, upload progress, CDN delivery (target architecture documented). Uploads still go through Supabase Storage. |
-| 20 | Backend & Database | **🟡 ~45%** | Versioned SQL migrations, core social tables/policies, moderation/privacy/message-reaction schemas, Supabase auth/realtime services. | Confirm migrations are applied to the active Sparrow project; audit RLS/indexes, backup/restore, migration automation, search and realtime delivery. |
-| 21 | Performance & Scalability | **🟡 ~40%** | Paginated feeds/search/reels, image caching, connectivity monitor, local offline database/queue foundations, loading/error states. | Wire queue replay to user actions; retry/backoff, profiling, rate limits, query/index tuning, load testing and production observability. |
-| 22 | Interface & Experience | **🟡 ~70%** | Dark/light/system theme, responsive scroll surfaces, skeletons/empty/error states, accessibility work on key settings/preferences, native/PWA branding. | Full accessibility/keyboard audit, responsive desktop validation, remaining screen semantics, reduced-motion and localization checks. |
-| 23 | Web App & PWA | **🟡 ~50%** | Flutter web shell, manifest/icons, service worker with app-shell/offline fallback, theme configuration. | Verify install/offline behavior on browsers; responsive desktop parity, push, universal links, shareable web routes, history and keyboard navigation. |
-| 24 | Administration & Operations | **🔴 ~0%** | — | Admin dashboard, user/content management, report/ban management, analytics, system health, audit logs, feature flags. |
-| 25 | Testing & QA | **🟡 ~45%** | Flutter test suite and CI analyze/test workflows exist; auth configuration and core services have targeted tests; release CI verifies Supabase dart-defines and URL/key consistency. | Reliable green full CI; widget/integration tests for auth and core flows; test on real Android/iOS/web devices and active Supabase project. |
+| 01 | Authentication and accounts | Partial; verification required | Email/password registration and login; confirmation and resend flow; unconfirmed-login recovery; password-reset email initiation; session restoration; guest mode and auth guards; user-friendly backend errors; profile creation after confirmed authentication and repair if missing. | Verify signup (confirmation on/off), resend throttling, login, reset-link completion, session refresh/expiry, guest restrictions and logout against the active project. Add OAuth, MFA/passkeys, trusted-session management and secure server-backed deactivation/deletion. |
+| 02 | Profiles | Partial; verification required | Profile display/edit, avatar, username, bio and website; profile tabs/share/navigation; private-account setting; reviews and helpful votes; block/restrict entry points; profile pinning UI/service with a three-pin migration. | Deploy and test pin migration and RLS; verify private profile/follow-request visibility and review authorization. Add reliable public web profile URLs and QR codes; complete profile data and follower-list privacy checks. |
+| 03 | Home feed | Partial | Following and Favorites feeds; refresh and pagination; story bar and viewed treatment; unread notification badge; loading and empty states. | Suggested/recommended feed, ranking, sponsored content, hide/not-interested controls and robust feed error/retry behavior. Validate pagination against changing data and active RLS. |
+| 04 | Posts and publishing | Partial; verification required | Photo, carousel and video Chirps; captions and hashtag suggestions; owner caption editing/deletion; device-local drafts with autosave/resume/delete and retained media; location field; per-media accessibility descriptions; threaded-reply service/UI. | Add people tagging, audience controls, cross-posting and structured location. Verify upload size/type limits, retry/cleanup, ownership and storage policies. Validate draft recovery on device restart and low-storage conditions. |
+| 05 | Stories | Partial; verification required | Photo/video/text stories; drawing, text and emoji elements; expiry/viewed state; paced viewer and viewer list; replies to DMs; polls and vote results; question responses/inbox; Close Friends selector; emoji reactions with owner notifications. | Apply and verify story-response, reaction and audience migrations/RLS. Add mentions, location/music stickers and highlights. Test expiry, audience privacy and response notification journeys on devices. |
+| 06 | Reels | Partial; verification required | Reels feed and detail; playback, like/save and comments; contextual search; optional creator-selected gallery cover upload and preview; optional music-title text stored with the reel. | The cover is a user-selected still image—not a generated video thumbnail. Verify the cover upload/storage path and playback metadata. Add actual trim/export (current trim slider is UI state only), audio library/attribution, original audio, voiceover, speed/effects/transitions, captions, remix/collaboration and creator insights. |
+| 07 | Interactions | Partial; verification required | Likes and double-tap animation; comments, deletion, replies and comment reactions/likes; share links; bookmarks and collections; mentions; reposts and pinning; comment sorting (newest/top-liked/oldest) with persisted preference; contextual search suggestions and realtime typing indicators. | Apply relevant migrations; verify notification creation, duplicate prevention, permissions, realtime delivery and collection operations against deployed RLS. Test share links and deep links across platforms. |
+| 08 | Direct messaging | Partial; verification required | One-to-one text/image conversations; realtime updates; read receipts; reactions; reply/edit/delete; configurable typing indicators; conversation list. | Apply custom typing/reaction schema and verify realtime/RLS. Add groups and roles, voice/video notes, forwarding, disappearing messages, online controls, message requests, pinned chats and search. Verify block/report behavior in conversations. |
+| 09 | Explore and search | Partial | Explore tabs and responsive grid; search for users, posts and reels; follow actions in results; suggested accounts, trending content and recent-search history; hashtag/location/audio query surfaces. | Verify result correctness, authorization and ranking. Complete result-to-content deep links and dedicated location/audio destinations; document how trending signals are calculated and prevent private content leakage. |
+| 10 | Notifications | Partial; verification required | In-app activity notifications; category filters (All, Unread, Follows, Likes, Comments, Stories, Mentions, Reviews); text search; unread counts; individual and bulk read controls; paginated history; refresh without implicit read marking; deep links and category preference controls. | Device push permissions/token lifecycle and delivery; message/live events; retention and pagination under concurrent inserts; server-side notification generation and deduplication. Verify category preferences persist as intended and deep links handle deleted/private content safely. |
+| 11 | Following and audience lists | Partial; verification required | Follow/unfollow; private follow requests and accept/reject/cancel; follower removal; Close Friends and Favorites management; follower/following counts; Favorites feed. | Verify all transitions and privacy boundaries on deployed schema. Add mutual-follower surfacing and activity-status controls; test concurrent requests, blocked users and stale counts. |
+| 12 | Audio and music | Partial | Reel music-title text field and stored title metadata. This is metadata only, not an audio catalog or licensed playback feature. | Audio search/catalog, trending sounds, audio pages, save/use-audio flow, attribution, rights/licensing, synchronization and moderation. Do not imply licensed music availability until rights are secured. |
+| 13 | Live streaming | Not implemented | No live streaming product identified. | Live session lifecycle, low-latency video provider, host/guest controls, moderation, comments/reactions, audience, replay, notifications, abuse handling and operational support. |
+| 14 | Shopping and monetization | Not implemented | No commerce or monetization product identified. | Product catalog/tagging, transactions, creator subscriptions/partnerships/gifts, payouts, tax and refund operations, fraud controls and jurisdictional/legal review. |
+| 15 | Privacy and safety | Partial; verification required | Private accounts, block/restrict screens, hidden words/comment filters, report/appeal surfaces, story hiding, guest/auth guards and related schema/service work. | Audit and deploy RLS; implement enforceable message/mention/tag controls, sensitive-content controls, account security and privacy export/deletion. Define escalation, abuse response and policy/legal requirements. A screen or migration alone is not enforcement. |
+| 16 | Settings and preferences | Partial | Theme preferences; notification category preferences; profile/settings flows; privacy and legal screens; data-export surface; logout. | Verify every control persists and changes actual behavior. Add backend preference sync, localization, data-use controls, accessible settings audit and secure account-center actions. |
+| 17 | Content moderation | Partial; verification required | Report/appeal data model and service/screen surfaces; moderation queue UI. | Establish trusted moderator authorization, triage and enforcement, audit trail, spam/abuse detection, appeal SLAs and user communication. Validate that ordinary users cannot access moderator actions. |
+| 18 | Creator and professional tools | Partial | Creator dashboard/insights, scheduled-content and account-switching surfaces/routes. | Replace demo/static values with authorized production analytics. Implement server-side scheduling and publishing, account-switch authorization and reliable metrics definitions. |
+| 19 | Video and media infrastructure | Partial; verification required | Media service abstraction with Supabase/Cloudflare/Cloudinary provider configuration; cached network images; documented target media pipeline. Reel creation displays upload/publish stages. | Uploads currently use Supabase Storage; a visible progress indicator is not byte-level transfer progress. Implement/verify retries, resumable upload, transforms, transcoding, adaptive streaming, CDN/cache policy, cleanup and secure bucket configuration. Confirm provider adapters actually perform their advertised behavior. |
+| 20 | Backend and database | Partial; deployment unknown | Versioned SQL migrations for core social features, privacy, moderation, reactions, follow requests, story features, reviews, favorites and profile pins; Supabase auth/realtime services. | Inventory every migration against the active project; deploy in order; audit RLS, grants, storage policies, indexes, backups/restore and rollback. Verify realtime publication and search behavior. Never treat a checked-in migration as deployed. |
+| 21 | Performance and resilience | Partial | Paginated feed/search/reel surfaces; image caching; connectivity monitoring; local database/queue foundations; loading/error states. | Prove offline queue replay is wired to real user actions; add retry/backoff, cancellation, rate limits, query/index profiling, load tests, memory/media lifecycle tests and production observability. |
+| 22 | Interface, accessibility and localization | Partial | Theme modes, responsive scroll surfaces, loading/empty/error states, and accessibility improvements on selected surfaces. | Complete semantic-label, screen-reader, contrast, text scaling, keyboard/focus, reduced-motion and localization audits. Validate narrow/wide layouts and platform conventions with real devices. |
+| 23 | Web and PWA | Partial; verification required | Flutter web shell, manifest/icons and service-worker app-shell/offline fallback. | Verify installability, cache invalidation and offline/error behavior on supported browsers. Add/test public shareable routes, universal links, push where supported, browser history, keyboard access and desktop layouts. |
+| 24 | Administration and operations | Not implemented | No production admin/operations console identified. | Admin access controls, user/content/report management, audit logs, system-health/incident tooling, feature flags, retention, backups, monitoring and least-privilege procedures. |
+| 25 | Testing and release QA | Partial; verification required | Flutter tests and CI analysis/test workflows; targeted tests for selected filters, preferences, sorting and services; release configuration checks. | Expand widget/integration tests for critical journeys, migrations/RLS and media; test Android/iOS/web on devices; establish reliable CI and release smoke tests. A green CI run proves only the checks in that workflow, not production readiness. |
 
-**Overall:** the app has broad Level 1/2 feature coverage, but parity is still partial and is not production-certified. Prioritize the remaining Level 2 gaps and verify each against the active Supabase project and real devices before calling the checklist complete.
+## Current gate and completion criteria
 
----
+**Current gate: verify the application against the intended Supabase project and actual devices.** The repository alone cannot establish that migrations, RLS, storage buckets, secrets, push configuration or platform behavior are live. CI analysis/tests are useful evidence but are not a substitute for those checks.
 
-## Recommended development order (prioritized from current gaps)
+For each feature marked functionally complete, record the following evidence in its PR or release checklist:
 
-**Phase 0 — Foundation (current gate)**
-- Apply and verify the Sparrow project migrations, tables, RLS, and storage policies.
-- Verify authentication end-to-end: sign-up with confirmation on/off, resend, confirmed login/profile repair, reset password, session restore, guest restrictions, and logout.
-- Keep the existing Flutter test/CI harness green; add integration coverage for real auth and backend policies.
-- Resolve critical auth/backend errors before starting additional feature work.
+1. User journey and acceptance criteria, including loading, empty, error, cancellation and retry paths.
+2. Required migration(s), successful deployment, RLS/grant/storage-policy review and authorization-negative tests.
+3. Automated unit/widget/integration coverage appropriate to the risk.
+4. Android, iOS and web results for supported platforms, including accessibility and deep links where relevant.
+5. Operational requirements: monitoring, retention, moderation, third-party credentials/licensing and rollback, as applicable.
 
-**Phase 1 — Core social (remaining)**
-- Post editing, drafts, alt text, people/location tagging, audience controls, and cross-posting.
-- Finish mutual-follower surfacing, profile URLs, and verified hashtag/location/audio deep links.
-- Close remaining message-request/group-chat gaps and verify realtime/RLS behavior.
+A source-level UI, service, or migration does not by itself satisfy these criteria.
 
-**Phase 2 — Media experience**
-- Story stickers (polls, questions, location, music), story replies, viewers list, story highlights.
-- Reels trimming/music attribution; scheduled posts.
-- Image compression + upload progress indicator; media caching.
+## Prioritized roadmap
 
-**Phase 3 — Discovery & creator tooling**
-- Suggested accounts + feed ranking (heuristic: recency × engagement, follow-relative).
-- Profile insights (followers gained, reach).
-- Verified badges.
-- Professional dashboard + account switching.
+### P0 — Security and production foundations
 
-**Phase 4 — Platform-level**
-- Recommendation engine; media pipeline; moderation; privacy engine (block/hide/report folders); analytics engine.
-- PWA/offline fallback; accessibility pass; admin dashboard.
+- Reconcile checked-in migrations with the active project; deploy in order and test RLS as both authorized and unauthorized users.
+- Complete authentication, password-reset deep-link, session expiry, guest restrictions, logout and account lifecycle verification.
+- Audit storage buckets, file ownership/path policies, URL visibility and cleanup; test uploads against real device constraints.
+- Keep CI green; add critical-path integration tests and a reproducible Android/iOS/web smoke-test checklist.
 
----
+### P1 — Close core social journeys
 
-## Schema and operations verification checklist
+- Complete post editing/audience controls, people tagging, structured locations and profile sharing/deep links.
+- Verify follow requests, Close Friends, Favorites, block/restrict and private-content visibility end-to-end.
+- Verify comments/replies/reactions, collections, notification generation and deep-link behavior on deployed RLS/realtime.
+- Finish message requests and group conversations; verify privacy and abuse controls.
 
-Before any new feature lands, define in SQL:
-- Replies, comment likes/pinning, reactions, privacy controls, message reactions, and moderation have versioned migrations in `supabase/migrations/`; verify they are applied to the active Sparrow project and match deployed policies.
-- Collections: schema, service methods, and UI exist; verify create/add/remove/list against the active project. Profile pins: apply migration `20260101000018_profile_pinned_chirps.sql` before enabling pin/unpin and verify the three-pin database cap.
-- Saved-post collections: `saved_posts` remains the default list; custom collections layer on top.
-- Storage buckets: confirm bucket creation, ownership policies, path scoping and signed/public URL choices in the active project; do not assume commented SQL policies are deployed.
-- Indexes: audit query plans and add feed/time-order indexes for posts/reels/stories/messages and unread notifications where needed.
+### P2 — Complete media creation and delivery
 
-## Known blockers / non-goals
+- Implement real reel trimming/export and audio selection/attribution where licensing permits; distinguish UI controls from processed output.
+- Add resumable/retryable uploads with truthful byte progress, media validation, cover handling, cleanup and CDN/transcoding plan.
+- Finish story stickers/highlights and verify audience/response privacy.
+- Validate upload, playback, offline and cache behavior on low-memory and low-bandwidth devices.
 
-- **No legal/compliance flags** (EU Digital Services Act moderation regime, Teen accounts).
-- **No app store distribution** (Android via GitHub, not Play Store).
-- **No monetization** of any kind.
+### P3 — Discovery, creators and resilience
+
+- Define transparent, privacy-safe trending/recommendation signals and test ranking quality.
+- Replace creator demo metrics and scheduling with authorized server-backed data and jobs.
+- Wire offline actions to durable replay with conflict handling; add performance baselines and observability.
+
+### P4 — Platform expansion (separately scoped)
+
+- Evaluate live video, commerce, monetization and administration only with provider, safety, legal, operational and product requirements agreed first.
+- Finish PWA/browser support, accessibility, localization and cross-platform release QA.
+
+## Migration and operations checklist
+
+Before enabling a database-backed feature in production:
+
+- Confirm migrations are ordered, idempotent where practical, reviewed, deployed and tested against the correct project. Relevant feature migrations include comment replies/likes/pinning, reposts/reactions, privacy/hidden words, message reactions/typing, moderation, follow requests, Close Friends, story reactions/sticker responses, profile reviews, Favorites and pinned Chirps.
+- Verify profile pin migration `20260101000018_profile_pinned_chirps.sql` and enforce the three-pin limit in the database, not only in UI.
+- Verify collection create/list/add/remove flows and ensure the default saved-post behavior remains intact.
+- Confirm every storage bucket exists with appropriate size/type constraints, ownership/path policies and public-versus-signed URL behavior. Test unauthorized reads and writes.
+- Audit indexes and query plans for feed, search, stories, messages and unread notifications; test pagination under concurrent updates.
+- Document backup/restore, migration rollback strategy, monitoring, secrets rotation and incident ownership.
+
+## Explicit exclusions and cautions
+
+- This tracker does not claim legal compliance, teen-safety compliance, or compliance with any jurisdiction's platform obligations. Obtain qualified review before launch in relevant markets.
+- App-store distribution and monetization are not implied by repository build/release workflows.
+- Third-party music licensing, live-video delivery and payment processing require explicit provider and rights arrangements.
+- **Do not change the app version or create a release tag** as part of parity tracking unless specifically requested.
 
 ## Bottom line
 
-This tracker is not “finished” by marking every feature complete: it records both implemented surfaces and honest gaps. The immediate gate is **authentication + active-project schema verification**, followed by the remaining Level 2 user journeys. Treat each item as complete only after its backend migration, RLS policy, UI flow, automated test, and device behavior are verified.
+Parity is incomplete. The repository contains substantial social UI and service work, but core functional and platform-level gaps remain. The next meaningful milestone is not to label more rows complete: it is to deploy and security-test the schema, verify critical journeys on real platforms, and record reproducible evidence for each claimed capability.
