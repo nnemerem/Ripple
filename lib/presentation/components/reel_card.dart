@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/core/utils/reel_accessibility.dart';
+import 'package:sparrow/core/utils/reel_playback_speed.dart';
 
 typedef FlutterCallback = void Function(String reelId, bool currentlyFluttered);
 typedef SaveCallback = void Function(String reelId);
@@ -46,6 +47,7 @@ class _ReelCardState extends State<ReelCard> {
   bool _isInitialized = false;
   bool _isPlaying = false;
   bool _showControls = true;
+  double _playbackSpeed = 1;
 
   @override
   void initState() {
@@ -101,6 +103,35 @@ class _ReelCardState extends State<ReelCard> {
         _isPlaying = true;
       }
     });
+  }
+
+  void _cyclePlaybackSpeed() {
+    final nextSpeed = nextReelPlaybackSpeed(_playbackSpeed);
+    setState(() => _playbackSpeed = nextSpeed);
+    if (_isInitialized) _controller.setPlaybackSpeed(nextSpeed);
+  }
+
+  Widget _buildPlaybackSpeedControl() {
+    final label = '${_playbackSpeed}x playback speed';
+    return Semantics(
+      button: true,
+      label: '$label. Tap to change speed.',
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: _cyclePlaybackSpeed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(
+              '${_playbackSpeed}×',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -177,6 +208,12 @@ class _ReelCardState extends State<ReelCard> {
             )
           else
             Container(color: SparrowColors.surfaceVariant),
+
+          Positioned(
+            top: 52,
+            right: 16,
+            child: _buildPlaybackSpeedControl(),
+          ),
 
           // Gradient overlay at bottom
           Positioned(

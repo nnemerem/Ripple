@@ -14,6 +14,7 @@ import 'package:sparrow/core/utils/auth_guard.dart';
 import 'package:sparrow/presentation/components/share_sheet.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
 import 'package:sparrow/core/utils/reel_accessibility.dart';
+import 'package:sparrow/core/utils/reel_playback_speed.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
 const List<String> _reactionEmojis = [
@@ -56,6 +57,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
   late VideoPlayerController _controller;
   bool _isInitialized = false;
   bool _isPlaying = true;
+  double _playbackSpeed = 1;
 
   @override
   void initState() {
@@ -640,6 +642,12 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
     });
   }
 
+  void _cyclePlaybackSpeed() {
+    final nextSpeed = nextReelPlaybackSpeed(_playbackSpeed);
+    setState(() => _playbackSpeed = nextSpeed);
+    if (_isInitialized) _controller.setPlaybackSpeed(nextSpeed);
+  }
+
   Future<void> _addComment({String? parentId}) async {
     await _stopCommentTyping();
     final content = _commentController.text.trim();
@@ -879,6 +887,32 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
               )
             else
               Center(child: CircularProgressIndicator(color: SparrowColors.primary)),
+
+            Positioned(
+              top: 56,
+              right: 16,
+              child: SafeArea(
+                child: Semantics(
+                  button: true,
+                  label: '${_playbackSpeed}x playback speed. Tap to change speed.',
+                  child: Material(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _cyclePlaybackSpeed,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        child: Text(
+                          '${_playbackSpeed}×',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
 
             // Gradient overlay at bottom
             Positioned(
