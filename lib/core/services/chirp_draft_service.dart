@@ -80,7 +80,7 @@ class ChirpDraftService {
           ? source.path.split('.').last.toLowerCase()
           : 'jpg';
       final destination = canReuse
-          ? priorFile!
+          ? priorFile
           : File('${mediaDirectory.path}/$index-${DateTime.now().microsecondsSinceEpoch}.$extension');
       if (!canReuse && source.absolute.path != destination.absolute.path) {
         await source.copy(destination.path);

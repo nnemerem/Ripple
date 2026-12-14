@@ -662,6 +662,7 @@ class _MediaPreviewItem extends StatefulWidget {
   final bool canMoveLater;
 
   const _MediaPreviewItem({
+    super.key,
     required this.canMoveLater,
     required this.file,
     required this.index,
