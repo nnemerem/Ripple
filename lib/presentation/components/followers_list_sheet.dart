@@ -36,6 +36,7 @@ class FollowersListSheet extends StatefulWidget {
 class _FollowersListSheetState extends State<FollowersListSheet> {
   bool _isLoading = true;
   List<Map<String, dynamic>> _users = [];
+  final Set<String> _removingIds = {};
 
   @override
   void initState() {
@@ -74,6 +75,48 @@ class _FollowersListSheetState extends State<FollowersListSheet> {
       }
     } catch (e) {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  bool get _canRemoveFollowers =>
+      widget.isFollowers &&
+      SupabaseService().currentUser?.id == widget.profileId;
+
+  Future<void> _removeFollower(Map<String, dynamic> user) async {
+    final followerId = user['id'] as String?;
+    if (followerId == null || _removingIds.contains(followerId)) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove follower?'),
+        content: Text('@${user['username'] ?? 'this user'} will no longer follow you.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _removingIds.add(followerId));
+    try {
+      await SupabaseService().removeFollower(followerId);
+      if (mounted) setState(() => _users.removeWhere((entry) => entry['id'] == followerId));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not remove follower: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _removingIds.remove(followerId));
     }
   }
 
@@ -148,6 +191,7 @@ class _FollowersListSheetState extends State<FollowersListSheet> {
     final username = user['username'] as String? ?? 'unknown';
     final displayName = user['display_name'] as String? ?? username;
     final avatarUrl = user['avatar_url'] as String?;
+    final userId = user['id'] as String?;
 
     return ListTile(
       leading: CircleAvatar(
@@ -158,14 +202,26 @@ class _FollowersListSheetState extends State<FollowersListSheet> {
             : null,
         child: avatarUrl == null || avatarUrl.isEmpty
             ? Text(
-                username[0].toUpperCase(),
+                username.isEmpty ? '?' : username.substring(0, 1).toUpperCase(),
                 style: const TextStyle(color: SparrowColors.textPrimary, fontWeight: FontWeight.w600),
               )
             : null,
       ),
       title: Text(displayName, style: const TextStyle(color: SparrowColors.textPrimary)),
       subtitle: Text('@$username', style: const TextStyle(color: SparrowColors.textSecondary)),
-      trailing: const Icon(Icons.chevron_right, color: SparrowColors.textTertiary),
+      trailing: _canRemoveFollowers && userId != null
+          ? IconButton(
+              tooltip: 'Remove follower',
+              onPressed: _removingIds.contains(userId) ? null : () => _removeFollower(user),
+              icon: _removingIds.contains(userId)
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.person_remove_alt_1_outlined),
+            )
+          : const Icon(Icons.chevron_right, color: SparrowColors.textTertiary),
       onTap: () {
         Navigator.of(context).pop();
         context.go('/user/$username');
