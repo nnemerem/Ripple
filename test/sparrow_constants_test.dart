@@ -22,6 +22,8 @@ void main() {
       expect(SparrowConstants.tableChirps, isNotEmpty);
       expect(SparrowConstants.tableReels, isNotEmpty);
       expect(SparrowConstants.tableStoryReactions, 'story_reactions');
+      expect(SparrowConstants.tableProfileReviews, 'profile_reviews');
+      expect(SparrowConstants.tableProfileReviewHelpfulVotes, 'profile_review_helpful_votes');
       expect(SparrowConstants.tableFollows, isNotEmpty);
       expect(SparrowConstants.tableFollowRequests, 'follow_requests');
       expect(SparrowConstants.tableCloseFriends, 'close_friends');

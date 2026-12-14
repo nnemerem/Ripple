@@ -8,6 +8,7 @@ import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/services/conversation_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
 import 'package:sparrow/presentation/components/followers_list_sheet.dart';
+import 'package:sparrow/presentation/components/profile_reviews_section.dart';
 
 class UserProfileScreen extends StatefulWidget {
   final String username;
@@ -39,7 +40,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _loadProfile();
   }
 
@@ -281,6 +282,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                             tabs: [
                               Tab(icon: SvgPicture.asset('assets/icons/grid_on.svg', width: 24, height: 24)),
                               Tab(icon: SvgPicture.asset('assets/icons/video_library.svg', width: 24, height: 24)),
+                              const Tab(icon: Icon(Icons.star_outline_rounded)),
                             ],
                           ),
                         ),
@@ -292,6 +294,10 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                         children: [
                           _buildPostsGrid(),
                           _buildReelsGrid(),
+                          ProfileReviewsSection(
+                            profileId: _profile!['id'] as String,
+                            isOwnProfile: _isOwnProfile,
+                          ),
                         ],
                       ),
                     ],

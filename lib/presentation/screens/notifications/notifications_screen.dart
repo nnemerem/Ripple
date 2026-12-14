@@ -118,7 +118,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         type == 'follow_request_accepted' ||
         type == 'mention' ||
         type == 'tag' ||
-        type == 'story_reaction') {
+        type == 'story_reaction' ||
+        type == 'profile_review') {
       final username = data['target_username'] as String?;
       if (username != null && username.isNotEmpty) {
         context.go('/user/$username');
@@ -192,6 +193,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'follow_request':
       case 'follow_request_accepted':
         return 'assets/icons/person_add.svg';
+      case 'profile_review':
       case 'comment':
       case 'post_comment':
       case 'reel_comment':
@@ -217,6 +219,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'follow_request':
       case 'follow_request_accepted':
         return SparrowColors.primary;
+      case 'profile_review':
       case 'comment':
       case 'post_comment':
       case 'reel_comment':

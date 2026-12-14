@@ -190,6 +190,93 @@ class SupabaseService {
     return response;
   }
 
+  Future<List<Map<String, dynamic>>> getProfileReviews(String profileId) async {
+    final userId = currentUser?.id;
+    final response = await client
+        .from(SparrowConstants.tableProfileReviews)
+        .select('''
+          *,
+          reviewer:profiles!profile_reviews_reviewer_id_fkey(id, username, display_name, avatar_url),
+          helpful_votes:profile_review_helpful_votes(user_id)
+        ''')
+        .eq('profile_id', profileId)
+        .order('created_at', ascending: false);
+    return (response as List).map((row) {
+      final review = Map<String, dynamic>.from(row);
+      final votes = List<Map<String, dynamic>>.from(
+        (review['helpful_votes'] as List? ?? const []).map(
+          (vote) => Map<String, dynamic>.from(vote as Map),
+        ),
+      );
+      review['helpful_count'] = votes.length;
+      review['has_voted'] = userId != null && votes.any((vote) => vote['user_id'] == userId);
+      return review;
+    }).toList();
+  }
+
+  Future<void> submitProfileReview({
+    required String profileId,
+    required int rating,
+    required String body,
+  }) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to review profiles.');
+    if (userId == profileId) throw ArgumentError('You cannot review your own profile.');
+    if (rating < 1 || rating > 5) throw ArgumentError('Rating must be from one to five stars.');
+    final existing = await client
+        .from(SparrowConstants.tableProfileReviews)
+        .select('id')
+        .eq('profile_id', profileId)
+        .eq('reviewer_id', userId)
+        .maybeSingle();
+    await client.from(SparrowConstants.tableProfileReviews).upsert({
+      'profile_id': profileId,
+      'reviewer_id': userId,
+      'rating': rating,
+      'body': body.trim(),
+      'updated_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'profile_id,reviewer_id');
+
+    if (existing == null) {
+      try {
+        final reviewer = await getProfile(userId);
+        final username = reviewer?['username'] as String?;
+        if (username != null) {
+          await createNotification(
+            targetUserId: profileId,
+            type: 'profile_review',
+            title: '@$username',
+            body: 'left you a $rating-star profile review',
+            data: {'actor_id': userId, 'target_username': username},
+          );
+        }
+      } catch (_) {
+        // Review submission already succeeded.
+      }
+    }
+  }
+
+  Future<void> deleteProfileReview(String reviewId) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to manage your review.');
+    await client.from(SparrowConstants.tableProfileReviews)
+        .delete().eq('id', reviewId).eq('reviewer_id', userId);
+  }
+
+  Future<void> toggleProfileReviewHelpful({
+    required String reviewId,
+    required bool currentlyHelpful,
+  }) async {
+    final userId = currentUser?.id;
+    if (userId == null) throw StateError('Sign in to vote on reviews.');
+    final query = client.from(SparrowConstants.tableProfileReviewHelpfulVotes);
+    if (currentlyHelpful) {
+      await query.delete().eq('review_id', reviewId).eq('user_id', userId);
+    } else {
+      await query.insert({'review_id': reviewId, 'user_id': userId});
+    }
+  }
+
   // Update profile
   Future<void> updateProfile({
     required String userId,
