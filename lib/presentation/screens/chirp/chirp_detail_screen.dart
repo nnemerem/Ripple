@@ -14,6 +14,7 @@ import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
 import 'package:sparrow/core/utils/comment_sort.dart';
+import 'package:sparrow/core/utils/comment_filter.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
 
@@ -48,6 +49,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
   bool _isLoadingComments = false;
   bool _isSaved = false;
   final TextEditingController _commentController = TextEditingController();
+  final TextEditingController _commentSearchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _showAllComments = false;
   String _commentSortMode = 'newest';
@@ -199,6 +201,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     _commentTypingSubscription?.cancel();
     _stopCommentTyping();
     _commentController.dispose();
+    _commentSearchController.dispose();
     _scrollController.dispose();
     for (final c in _replyControllers.values) c.dispose();
     super.dispose();
@@ -831,6 +834,10 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     final isCarousel = mediaUrls.length > 1;
     final fluttersCount = _getFluttersCount();
     final commentsCount = _getCommentsCount();
+    final visibleComments = filterComments(
+      _topLevelComments,
+      query: _commentSearchController.text,
+    );
     final isLiked = _getIsLiked();
     final caption = _chirp!['caption'] as String?;
     final location = _chirp!['location'] as String?;
@@ -972,6 +979,35 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                     ],
                   ),
                 ),
+                if (_topLevelComments.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                    child: TextField(
+                      controller: _commentSearchController,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        hintText: 'Search comments or people',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        suffixIcon: _commentSearchController.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear comment search',
+                                onPressed: () {
+                                  _commentSearchController.clear();
+                                  setState(() {});
+                                },
+                                icon: const Icon(Icons.close, size: 18),
+                              ),
+                        isDense: true,
+                        filled: true,
+                        fillColor: SparrowColors.surfaceVariant,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
                 // Comments list
                 Expanded(
                   child: _isLoadingComments
@@ -985,11 +1021,20 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                                 ),
                               ),
                             )
-                          : ListView.builder(
+                          : visibleComments.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'No comments match your search',
+                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                      color: SparrowColors.textSecondary,
+                                    ),
+                                  ),
+                                )
+                              : ListView.builder(
                               padding: const EdgeInsets.all(16),
-                              itemCount: _topLevelComments.length,
+                              itemCount: visibleComments.length,
                               itemBuilder: (context, index) {
-                                final comment = _topLevelComments[index];
+                                final comment = visibleComments[index];
                                 final commentProfile = comment['profiles'] as Map<String, dynamic>?;
                                 return _buildComment(comment, commentProfile);
                               },
