@@ -1,8 +1,10 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:sparrow/config/animated_emoji.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
+import 'package:sparrow/presentation/components/animated_emoji_picker.dart';
 
 class TypingIndicatorSettingsScreen extends StatefulWidget {
   const TypingIndicatorSettingsScreen({super.key});
@@ -91,22 +93,7 @@ class _TypingIndicatorSettingsScreenState
   }
 
   Future<void> _showEmojiPicker() async {
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: GridView.count(
-          padding: const EdgeInsets.all(20),
-          crossAxisCount: 6,
-          shrinkWrap: true,
-          children: _emojiOptions.map((emoji) => IconButton(
-            tooltip: emoji,
-            onPressed: () => Navigator.pop(context, emoji),
-            icon: Text(emoji, style: const TextStyle(fontSize: 26)),
-          )).toList(),
-        ),
-      ),
-    );
+    final selected = await showAnimatedEmojiPicker(context);
     if (selected != null) await _setEmoji(selected);
   }
 
@@ -193,7 +180,7 @@ class _TypingIndicatorSettingsScreenState
                   const SizedBox(width: 10),
                 ],
                 if (_emoji.isNotEmpty) ...[
-                  Text(_emoji, style: const TextStyle(fontSize: 20)),
+                  AnimatedEmojiInline(glyph: _emoji, size: 24),
                   const SizedBox(width: 8),
                 ],
                 Flexible(
@@ -336,7 +323,7 @@ class _EmojiOption extends StatelessWidget {
             ),
           ),
           alignment: Alignment.center,
-          child: Text(emoji, style: const TextStyle(fontSize: 30)),
+          child: AnimatedEmojiInline(glyph: emoji, size: 30),
         ),
       ),
     );

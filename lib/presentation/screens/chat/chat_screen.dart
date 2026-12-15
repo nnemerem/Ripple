@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/config/animated_emoji.dart';
+import 'package:sparrow/presentation/components/animated_emoji_picker.dart';
 import 'package:sparrow/presentation/components/animated_typing_dots.dart';
 import 'package:sparrow/services/supabase_service.dart';
 
@@ -269,6 +271,11 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _reactWithCustomEmote(String messageId) async {
+    final glyph = await showAnimatedEmojiPicker(context);
+    if (glyph != null && mounted) await _toggleReaction(messageId, glyph);
+  }
+
   void _showMessageOptions(Map<String, dynamic> message) {
     final isOwn = message['sender_id'] == SupabaseService().currentUser?.id;
 
@@ -294,6 +301,16 @@ class _ChatScreenState extends State<ChatScreen> {
                   setState(() => _replyTarget = message);
                 },
               ),
+              ListTile(
+                leading: const Icon(Icons.emoji_emotions_outlined, color: SparrowColors.primary),
+                title: const Text('React with a Microsoft emoji'),
+                onTap: () {
+                  Navigator.pop(context);
+                  final messageId = message['id'] as String?;
+                  if (messageId != null) _reactWithCustomEmote(messageId);
+                },
+              ),
+
               if (isOwn) ...[
                 ListTile(
                   leading: const Icon(Icons.edit, color: SparrowColors.primary),
@@ -502,6 +519,23 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _insertAnimatedEmoji() async {
+    final glyph = await showAnimatedEmojiPicker(context);
+    if (glyph == null || !mounted) return;
+
+    final value = _messageController.value;
+    final text = value.text;
+    final start = value.selection.start < 0 ? text.length : value.selection.start;
+    final end = value.selection.end < 0 ? start : value.selection.end;
+    final updated = text.replaceRange(start, end, glyph);
+    _messageController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + glyph.length),
+    );
+    setState(() {});
+    _sendTypingIndicator(true);
+  }
+
   Future<void> _sendMessage() async {
     final content = _messageController.text.trim();
     if (content.isEmpty || _isSending) return;
@@ -676,8 +710,9 @@ class _ChatScreenState extends State<ChatScreen> {
                             fontStyle: FontStyle.italic,
                           ),
                         ),
-                      Text(
-                        content ?? '',
+                      AnimatedEmojiText(
+                        data: content ?? '',
+                        emojiSize: 24,
                         style: TextStyle(
                           color: isOwn
                               ? SparrowColors.textOnPrimary
@@ -781,8 +816,9 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  emoji,
+                AnimatedEmojiText(
+                  data: emoji,
+                  emojiSize: 18,
                   style: const TextStyle(fontSize: 14),
                 ),
                 if (count > 1)
@@ -1080,6 +1116,12 @@ class _ChatScreenState extends State<ChatScreen> {
                             ? 'Edit message...'
                             : 'Message...',
                         hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                        suffixIcon: IconButton(
+                          tooltip: 'Choose a Microsoft emoji',
+                          onPressed: _insertAnimatedEmoji,
+                          icon: const Icon(Icons.emoji_emotions_outlined),
+                          color: SparrowColors.primary,
+                        ),
                         border: InputBorder.none,
                         contentPadding: const EdgeInsets.symmetric(vertical: 12),
                       ),
