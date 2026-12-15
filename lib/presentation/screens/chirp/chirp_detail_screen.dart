@@ -17,6 +17,7 @@ import 'package:sparrow/core/utils/comment_sort.dart';
 import 'package:sparrow/core/utils/comment_filter.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
+import 'package:sparrow/presentation/components/custom_emote_picker.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
 const List<String> _reactionEmojis = [
@@ -2120,6 +2121,20 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                   decoration: InputDecoration(
                     hintText: 'Add a comment...',
                     hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                    suffixIcon: IconButton(
+                      tooltip: 'Choose a Sparrow emote',
+                      icon: const Icon(Icons.emoji_emotions_outlined),
+                      onPressed: () async {
+                        final inserted = await insertCustomEmoteIntoController(
+                          context,
+                          _commentController,
+                        );
+                        if (inserted && mounted) {
+                          setState(() {});
+                          _onCommentTextChanged(_commentController.text);
+                        }
+                      },
+                    ),
                     border: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
                   ),
@@ -2143,56 +2158,49 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     );
   }
 
-  /// Render comment content with @username mentions as tappable links.
+  /// Render saved Sparrow emotes and keep @username mentions tappable.
   Widget _buildCommentContent(String content) {
     final mentionRegex = RegExp(r'@(\w[\w\.]*)');
-    final matches = mentionRegex.allMatches(content);
-    final spans = <TextSpan>[];
+    final emoteRegex = RegExp(r'\[:([a-z0-9-]+):\]');
+    final matches = <RegExpMatch>[
+      ...mentionRegex.allMatches(content),
+      ...emoteRegex.allMatches(content),
+    ]..sort((a, b) => a.start.compareTo(b.start));
+    final spans = <InlineSpan>[];
+    final bodyStyle = Theme.of(context).textTheme.bodyMedium;
     var lastIndex = 0;
 
     for (final match in matches) {
-      // Text before the mention
+      if (match.start < lastIndex) continue;
       if (match.start > lastIndex) {
         spans.add(TextSpan(
           text: content.substring(lastIndex, match.start),
-          style: Theme.of(context).textTheme.bodyMedium,
+          style: bodyStyle,
         ));
       }
 
-      final username = match.group(1)!;
-      spans.add(TextSpan(
-        text: '@$username',
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: SparrowColors.primary,
-          fontWeight: FontWeight.w600,
-        ),
-        recognizer: TapGestureRecognizer()
-          ..onTap = () {
-            context.go('/user/$username');
-          },
-      ));
-
+      final token = match.group(0)!;
+      if (token.startsWith('@')) {
+        final username = match.group(1)!;
+        spans.add(TextSpan(
+          text: token,
+          style: bodyStyle?.copyWith(
+            color: SparrowColors.primary,
+            fontWeight: FontWeight.w600,
+          ),
+          recognizer: TapGestureRecognizer()
+            ..onTap = () => context.go('/user/$username'),
+        ));
+      } else {
+        spans.add(customEmoteInlineSpan(token, size: 20, style: bodyStyle));
+      }
       lastIndex = match.end;
     }
 
-    // Remaining text after the last mention
-    if (lastIndex < content.length) {
-      spans.add(TextSpan(
-        text: content.substring(lastIndex),
-        style: Theme.of(context).textTheme.bodyMedium,
-      ));
+    if (lastIndex < content.length || spans.isEmpty) {
+      spans.add(TextSpan(text: content.substring(lastIndex), style: bodyStyle));
     }
-
-    if (spans.isEmpty) {
-      return Text(
-        content,
-        style: Theme.of(context).textTheme.bodyMedium,
-      );
-    }
-
-    return RichText(
-      text: TextSpan(children: spans),
-    );
+    return RichText(text: TextSpan(children: spans));
   }
 
   /// Reaction chips for a comment: one chip per emoji, highlighted when the

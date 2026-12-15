@@ -270,6 +270,13 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _reactWithCustomEmote(String messageId) async {
+    final emote = await showCustomEmotePicker(context);
+    if (emote != null && mounted) {
+      await _toggleReaction(messageId, emote.shortcode);
+    }
+  }
+
   void _showMessageOptions(Map<String, dynamic> message) {
     final isOwn = message['sender_id'] == SupabaseService().currentUser?.id;
 
@@ -295,6 +302,16 @@ class _ChatScreenState extends State<ChatScreen> {
                   setState(() => _replyTarget = message);
                 },
               ),
+              ListTile(
+                leading: const Icon(Icons.emoji_emotions_outlined, color: SparrowColors.primary),
+                title: const Text('React with a Sparrow emote'),
+                onTap: () {
+                  Navigator.pop(context);
+                  final messageId = message['id'] as String?;
+                  if (messageId != null) _reactWithCustomEmote(messageId);
+                },
+              ),
+
               if (isOwn) ...[
                 ListTile(
                   leading: const Icon(Icons.edit, color: SparrowColors.primary),
@@ -801,8 +818,9 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
+                CustomEmoteText(
                   emoji,
+                  emoteSize: 18,
                   style: const TextStyle(fontSize: 14),
                 ),
                 if (count > 1)

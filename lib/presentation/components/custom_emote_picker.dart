@@ -96,6 +96,48 @@ CustomEmote? customEmoteFromShortcode(String shortcode) {
   return _customEmotesById[shortcode.substring(2, shortcode.length - 2)];
 }
 
+InlineSpan customEmoteInlineSpan(
+  String shortcode, {
+  double size = 22,
+  TextStyle? style,
+}) {
+  final emote = customEmoteFromShortcode(shortcode);
+  if (emote == null) return TextSpan(text: shortcode, style: style);
+  return WidgetSpan(
+    alignment: PlaceholderAlignment.middle,
+    child: Semantics(
+      label: emote.label,
+      image: true,
+      child: Image.asset(
+        emote.assetPath,
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => Text(emote.label, style: style),
+      ),
+    ),
+  );
+}
+
+Future<bool> insertCustomEmoteIntoController(
+  BuildContext context,
+  TextEditingController controller,
+) async {
+  final emote = await showCustomEmotePicker(context);
+  if (emote == null || !context.mounted) return false;
+  final value = controller.value;
+  final text = value.text;
+  final start = value.selection.start < 0 ? text.length : value.selection.start;
+  final end = value.selection.end < 0 ? start : value.selection.end;
+  final shortcode = emote.shortcode;
+  final updated = text.replaceRange(start, end, shortcode);
+  controller.value = TextEditingValue(
+    text: updated,
+    selection: TextSelection.collapsed(offset: start + shortcode.length),
+  );
+  return true;
+}
+
 class CustomEmoteText extends StatelessWidget {
   final String text;
   final TextStyle? style;
