@@ -10,6 +10,7 @@ import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/services/conversation_service.dart';
 import 'package:sparrow/core/utils/conversation_filter.dart';
+import 'package:sparrow/presentation/components/custom_emote_picker.dart';
 
 class DmsListScreen extends StatefulWidget {
   const DmsListScreen({super.key});
@@ -325,8 +326,9 @@ class _DmsListScreenState extends State<DmsListScreen> {
                   ),
                 const SizedBox(width: 4),
                 Flexible(
-                  child: Text(
-                    lastMessage['content'] ?? '',
+                  child: CustomEmoteText(
+                    lastMessage['content']?.toString() ?? '',
+                    emoteSize: 16,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -1152,8 +1154,9 @@ class _MessageHistorySearchSheetState extends State<_MessageHistorySearchSheet> 
                                         currentUserId: SupabaseService().currentUser?.id,
                                       ),
                                     ),
-                                    subtitle: Text(
+                                    subtitle: CustomEmoteText(
                                       message['content']?.toString() ?? '',
+                                      emoteSize: 16,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),

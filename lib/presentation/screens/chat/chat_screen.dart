@@ -8,6 +8,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/presentation/components/animated_typing_dots.dart';
+import 'package:sparrow/presentation/components/custom_emote_picker.dart';
 import 'package:sparrow/services/supabase_service.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -502,6 +503,24 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _insertCustomEmote() async {
+    final emote = await showCustomEmotePicker(context);
+    if (emote == null || !mounted) return;
+
+    final value = _messageController.value;
+    final text = value.text;
+    final start = value.selection.start < 0 ? text.length : value.selection.start;
+    final end = value.selection.end < 0 ? start : value.selection.end;
+    final shortcode = emote.shortcode;
+    final updated = text.replaceRange(start, end, shortcode);
+    _messageController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + shortcode.length),
+    );
+    setState(() {});
+    _sendTypingIndicator(true);
+  }
+
   Future<void> _sendMessage() async {
     final content = _messageController.text.trim();
     if (content.isEmpty || _isSending) return;
@@ -676,8 +695,9 @@ class _ChatScreenState extends State<ChatScreen> {
                             fontStyle: FontStyle.italic,
                           ),
                         ),
-                      Text(
+                      CustomEmoteText(
                         content ?? '',
+                        emoteSize: 24,
                         style: TextStyle(
                           color: isOwn
                               ? SparrowColors.textOnPrimary
@@ -1080,6 +1100,12 @@ class _ChatScreenState extends State<ChatScreen> {
                             ? 'Edit message...'
                             : 'Message...',
                         hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                        suffixIcon: IconButton(
+                          tooltip: 'Choose a Sparrow emote',
+                          onPressed: _insertCustomEmote,
+                          icon: const Icon(Icons.emoji_emotions_outlined),
+                          color: SparrowColors.primary,
+                        ),
                         border: InputBorder.none,
                         contentPadding: const EdgeInsets.symmetric(vertical: 12),
                       ),
