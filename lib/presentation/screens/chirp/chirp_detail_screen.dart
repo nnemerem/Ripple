@@ -10,6 +10,7 @@ import 'package:timeago/timeago.dart' as timeago;
 import 'package:video_player/video_player.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/animated_emoji.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
@@ -17,13 +18,7 @@ import 'package:sparrow/core/utils/comment_sort.dart';
 import 'package:sparrow/core/utils/comment_filter.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
-import 'package:sparrow/presentation/components/custom_emote_picker.dart';
-
-/// Curated emoji set for comment reactions (Instagram-parity picker).
-const List<String> _reactionEmojis = [
-  '❤️','😂','😍','😮','😢','😡','👍','👎','🔥','😎','🤔','🎉','🙌',
-  '💯','🥺','😴','🤩','😘','😱','🤯','🤬','😅','😉','🙏','💪','🎊',
-];
+import 'package:sparrow/presentation/components/animated_emoji_picker.dart';
 
 class ChirpDetailScreen extends StatefulWidget {
   final String chirpId;
@@ -507,79 +502,12 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     }
   }
 
-  /// Show the emoji picker for a comment.
+  /// Open the complete Microsoft emoji catalog for a comment reaction.
   Future<void> _showEmojiPicker(String commentId) async {
-    final currentReaction = _commentUserReaction[commentId];
-    await showDialog<String?>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: SparrowColors.surfaceElevated,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: const Text(
-            'React to comment',
-            style: TextStyle(color: SparrowColors.textPrimary, fontWeight: FontWeight.w600),
-          ),
-          content: SizedBox(
-            width: 320,
-            height: 420,
-            child: GridView.builder(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                childAspectRatio: 1,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8,
-              ),
-              itemCount: _reactionEmojis.length,
-              itemBuilder: (_, index) {
-                final emoji = _reactionEmojis[index];
-                final selected = currentReaction == emoji;
-                return GestureDetector(
-                  onTap: () {
-                    Navigator.pop(dialogContext, emoji);
-                  },
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selected ? SparrowColors.primary.withValues(alpha: 0.25) : SparrowColors.surfaceVariant,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: selected ? SparrowColors.primary : SparrowColors.border,
-                        width: selected ? 1.5 : 0.5,
-                      ),
-                    ),
-                    child: Text(
-                      emoji,
-                      style: const TextStyle(fontSize: 26),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, null),
-              child: const Text('Cancel'),
-            ),
-            if (currentReaction != null)
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, '__remove__'),
-                child: const Text('Remove', style: TextStyle(color: SparrowColors.error)),
-              ),
-          ],
-        );
-      },
-    ).then((selected) {
-      if (selected == null) return;
-      if (selected == '__remove__') {
-        _toggleCommentReaction(commentId, currentReaction ?? '');
-      } else {
-        _toggleCommentReaction(commentId, selected);
-      }
-    });
+    final selected = await showAnimatedEmojiPicker(context);
+    if (selected != null && mounted) {
+      await _toggleCommentReaction(commentId, selected);
+    }
   }
 
   /// Whether the current user can pin/unpin this comment
@@ -2122,10 +2050,10 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                     hintText: 'Add a comment...',
                     hintStyle: TextStyle(color: SparrowColors.textTertiary),
                     suffixIcon: IconButton(
-                      tooltip: 'Choose a Sparrow emote',
+                      tooltip: 'Choose a Microsoft emoji',
                       icon: const Icon(Icons.emoji_emotions_outlined),
                       onPressed: () async {
-                        final inserted = await insertCustomEmoteIntoController(
+                        final inserted = await insertAnimatedEmojiIntoController(
                           context,
                           _commentController,
                         );
@@ -2158,47 +2086,40 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     );
   }
 
-  /// Render saved Sparrow emotes and keep @username mentions tappable.
+  /// Render Unicode emoji through the Microsoft animated set and preserve mentions.
   Widget _buildCommentContent(String content) {
     final mentionRegex = RegExp(r'@(\w[\w\.]*)');
-    final emoteRegex = RegExp(r'\[:([a-z0-9-]+):\]');
-    final matches = <RegExpMatch>[
-      ...mentionRegex.allMatches(content),
-      ...emoteRegex.allMatches(content),
-    ]..sort((a, b) => a.start.compareTo(b.start));
+    final matches = mentionRegex.allMatches(content);
     final spans = <InlineSpan>[];
     final bodyStyle = Theme.of(context).textTheme.bodyMedium;
     var lastIndex = 0;
 
     for (final match in matches) {
-      if (match.start < lastIndex) continue;
       if (match.start > lastIndex) {
-        spans.add(TextSpan(
-          text: content.substring(lastIndex, match.start),
+        spans.addAll(buildAnimatedEmojiSpans(
+          content.substring(lastIndex, match.start),
           style: bodyStyle,
+          emojiSize: 20,
         ));
       }
-
-      final token = match.group(0)!;
-      if (token.startsWith('@')) {
-        final username = match.group(1)!;
-        spans.add(TextSpan(
-          text: token,
-          style: bodyStyle?.copyWith(
-            color: SparrowColors.primary,
-            fontWeight: FontWeight.w600,
-          ),
-          recognizer: TapGestureRecognizer()
-            ..onTap = () => context.go('/user/$username'),
-        ));
-      } else {
-        spans.add(customEmoteInlineSpan(token, size: 20, style: bodyStyle));
-      }
+      final username = match.group(1)!;
+      spans.add(TextSpan(
+        text: match.group(0),
+        style: bodyStyle?.copyWith(
+          color: SparrowColors.primary,
+          fontWeight: FontWeight.w600,
+        ) ?? const TextStyle(color: SparrowColors.primary, fontWeight: FontWeight.w600),
+        recognizer: TapGestureRecognizer()
+          ..onTap = () => context.go('/user/$username'),
+      ));
       lastIndex = match.end;
     }
-
     if (lastIndex < content.length || spans.isEmpty) {
-      spans.add(TextSpan(text: content.substring(lastIndex), style: bodyStyle));
+      spans.addAll(buildAnimatedEmojiSpans(
+        content.substring(lastIndex),
+        style: bodyStyle,
+        emojiSize: 20,
+      ));
     }
     return RichText(text: TextSpan(children: spans));
   }
@@ -2239,10 +2160,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    emoji,
-                    style: const TextStyle(fontSize: 14),
-                  ),
+                  AnimatedEmojiInline(glyph: emoji, size: 18),
                   if (count > 1) ...[
                     const SizedBox(width: 4),
                     Text(

@@ -6,11 +6,11 @@ import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:sparrow/config/theme.dart';
+import 'package:sparrow/config/animated_emoji.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/services/conversation_service.dart';
 import 'package:sparrow/core/utils/conversation_filter.dart';
-import 'package:sparrow/presentation/components/custom_emote_picker.dart';
 
 class DmsListScreen extends StatefulWidget {
   const DmsListScreen({super.key});
@@ -326,14 +326,14 @@ class _DmsListScreenState extends State<DmsListScreen> {
                   ),
                 const SizedBox(width: 4),
                 Flexible(
-                  child: CustomEmoteText(
-                    lastMessage['content']?.toString() ?? '',
-                    emoteSize: 16,
+                  child: AnimatedEmojiText(
+                    data: lastMessage['content']?.toString() ?? '',
+                    emojiSize: 16,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: SparrowColors.textSecondary,
-                    ),
+                    ) ?? const TextStyle(),
                   ),
                 ),
               ],
@@ -1154,11 +1154,13 @@ class _MessageHistorySearchSheetState extends State<_MessageHistorySearchSheet> 
                                         currentUserId: SupabaseService().currentUser?.id,
                                       ),
                                     ),
-                                    subtitle: CustomEmoteText(
-                                      message['content']?.toString() ?? '',
-                                      emoteSize: 16,
+                                    subtitle: AnimatedEmojiText(
+                                      data: message['content']?.toString() ?? '',
+                                      emojiSize: 16,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context).textTheme.bodyMedium ??
+                                          const TextStyle(),
                                     ),
                                     trailing: date == null
                                         ? null

@@ -10,6 +10,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  characters: ^1.4.1
   cupertino_icons: ^1.0.8
   go_router: ^17.3.0
   supabase_flutter: ^2.5.6
@@ -55,75 +56,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/
-    - assets/emotes/bookangry.png
-    - assets/emotes/bookcool.png
-    - assets/emotes/bookcry.png
-    - assets/emotes/bookfair.png
-    - assets/emotes/bookfever.png
-    - assets/emotes/bookhalo.png
-    - assets/emotes/bookheart.png
-    - assets/emotes/bookhug.png
-    - assets/emotes/bookjoy.png
-    - assets/emotes/booklaugh.png
-    - assets/emotes/booklove.png
-    - assets/emotes/bookmark.png
-    - assets/emotes/bookmarklet.png
-    - assets/emotes/bookmystery.png
-    - assets/emotes/booknerd.png
-    - assets/emotes/bookphones.png
-    - assets/emotes/bookpilot.png
-    - assets/emotes/bookshock.png
-    - assets/emotes/booksip.png
-    - assets/emotes/booksleepy.png
-    - assets/emotes/booksmile.png
-    - assets/emotes/bookstack.png
-    - assets/emotes/bookstarry.png
-    - assets/emotes/bookthink.png
-    - assets/emotes/booktongue.png
-    - assets/emotes/bookwink.png
-    - assets/emotes/bookwizard.png
-    - assets/emotes/bookworm-wiggle.png
-    - assets/emotes/bookworm.png
-    - assets/emotes/bookzzz.png
-    - assets/emotes/bounce-heart.png
-    - assets/emotes/coffee-steam.png
-    - assets/emotes/coffee.png
-    - assets/emotes/comet-fly.png
-    - assets/emotes/comet.png
-    - assets/emotes/cool-shine.png
-    - assets/emotes/cry-loop.png
-    - assets/emotes/dream-z.png
-    - assets/emotes/glasses.png
-    - assets/emotes/grumpy-shake.png
-    - assets/emotes/halo-float.png
-    - assets/emotes/heart.png
-    - assets/emotes/heartbeat.png
-    - assets/emotes/lamp.png
-    - assets/emotes/lantern.png
-    - assets/emotes/loveletter.png
-    - assets/emotes/magic-sparkle.png
-    - assets/emotes/medal-shine.png
-    - assets/emotes/medal.png
-    - assets/emotes/moon.png
-    - assets/emotes/nerd-spin.png
-    - assets/emotes/nest.png
-    - assets/emotes/nightowl.png
-    - assets/emotes/openbook.png
-    - assets/emotes/owl-bounce.png
-    - assets/emotes/owl.png
-    - assets/emotes/party-book.png
-    - assets/emotes/poet.png
-    - assets/emotes/pulse-moon.png
-    - assets/emotes/quill.png
-    - assets/emotes/rocket-quill.png
-    - assets/emotes/scroll.png
-    - assets/emotes/shake-laugh.png
-    - assets/emotes/shelf.png
-    - assets/emotes/sparkles.png
-    - assets/emotes/spin-star.png
-    - assets/emotes/star.png
-    - assets/emotes/starstruck-twinkle.png
-    - assets/emotes/tongue-out.png
-    - assets/emotes/wink-loop.png
-    - assets/emotes/wizard-orbit.png
-    - assets/emotes/wow-shock.png
+    - assets/microsoft_emoji/

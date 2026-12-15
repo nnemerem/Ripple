@@ -7,8 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/config/animated_emoji.dart';
+import 'package:sparrow/presentation/components/animated_emoji_picker.dart';
 import 'package:sparrow/presentation/components/animated_typing_dots.dart';
-import 'package:sparrow/presentation/components/custom_emote_picker.dart';
 import 'package:sparrow/services/supabase_service.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -271,10 +272,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _reactWithCustomEmote(String messageId) async {
-    final emote = await showCustomEmotePicker(context);
-    if (emote != null && mounted) {
-      await _toggleReaction(messageId, emote.shortcode);
-    }
+    final glyph = await showAnimatedEmojiPicker(context);
+    if (glyph != null && mounted) await _toggleReaction(messageId, glyph);
   }
 
   void _showMessageOptions(Map<String, dynamic> message) {
@@ -304,7 +303,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.emoji_emotions_outlined, color: SparrowColors.primary),
-                title: const Text('React with a Sparrow emote'),
+                title: const Text('React with a Microsoft emoji'),
                 onTap: () {
                   Navigator.pop(context);
                   final messageId = message['id'] as String?;
@@ -520,19 +519,18 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _insertCustomEmote() async {
-    final emote = await showCustomEmotePicker(context);
-    if (emote == null || !mounted) return;
+  Future<void> _insertAnimatedEmoji() async {
+    final glyph = await showAnimatedEmojiPicker(context);
+    if (glyph == null || !mounted) return;
 
     final value = _messageController.value;
     final text = value.text;
     final start = value.selection.start < 0 ? text.length : value.selection.start;
     final end = value.selection.end < 0 ? start : value.selection.end;
-    final shortcode = emote.shortcode;
-    final updated = text.replaceRange(start, end, shortcode);
+    final updated = text.replaceRange(start, end, glyph);
     _messageController.value = TextEditingValue(
       text: updated,
-      selection: TextSelection.collapsed(offset: start + shortcode.length),
+      selection: TextSelection.collapsed(offset: start + glyph.length),
     );
     setState(() {});
     _sendTypingIndicator(true);
@@ -712,9 +710,9 @@ class _ChatScreenState extends State<ChatScreen> {
                             fontStyle: FontStyle.italic,
                           ),
                         ),
-                      CustomEmoteText(
-                        content ?? '',
-                        emoteSize: 24,
+                      AnimatedEmojiText(
+                        data: content ?? '',
+                        emojiSize: 24,
                         style: TextStyle(
                           color: isOwn
                               ? SparrowColors.textOnPrimary
@@ -818,9 +816,9 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CustomEmoteText(
-                  emoji,
-                  emoteSize: 18,
+                AnimatedEmojiText(
+                  data: emoji,
+                  emojiSize: 18,
                   style: const TextStyle(fontSize: 14),
                 ),
                 if (count > 1)
@@ -1119,8 +1117,8 @@ class _ChatScreenState extends State<ChatScreen> {
                             : 'Message...',
                         hintStyle: TextStyle(color: SparrowColors.textTertiary),
                         suffixIcon: IconButton(
-                          tooltip: 'Choose a Sparrow emote',
-                          onPressed: _insertCustomEmote,
+                          tooltip: 'Choose a Microsoft emoji',
+                          onPressed: _insertAnimatedEmoji,
                           icon: const Icon(Icons.emoji_emotions_outlined),
                           color: SparrowColors.primary,
                         ),
