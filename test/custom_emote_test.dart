@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sparrow/presentation/components/custom_emote_picker.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('bundles the complete unique supplied emote pack', () {
     expect(customEmotes.length, 72);
     expect(customEmotes.map((emote) => emote.id).toSet(), hasLength(72));
