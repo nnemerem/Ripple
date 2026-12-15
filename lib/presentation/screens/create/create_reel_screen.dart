@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
+import 'package:sparrow/core/utils/reel_accessibility.dart';
 
 class CreateReelScreen extends StatefulWidget {
   const CreateReelScreen({super.key});
@@ -18,13 +19,17 @@ class CreateReelScreen extends StatefulWidget {
 class _CreateReelScreenState extends State<CreateReelScreen>
     with SingleTickerProviderStateMixin {
   final _captionController = TextEditingController();
+  final _descriptionController = TextEditingController();
   final _musicController = TextEditingController();
+  final _musicArtistController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
 
   File? _selectedVideo;
+  File? _selectedCover;
   VideoPlayerController? _controller;
   bool _isInitialized = false;
   bool _isPosting = false;
+  String _uploadStage = 'Uploading video…';
   Duration _videoDuration = Duration.zero;
 
   // Reel editor state
@@ -35,7 +40,9 @@ class _CreateReelScreenState extends State<CreateReelScreen>
   @override
   void dispose() {
     _captionController.dispose();
+    _descriptionController.dispose();
     _musicController.dispose();
+    _musicArtistController.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -68,6 +75,8 @@ class _CreateReelScreenState extends State<CreateReelScreen>
 
         setState(() {
           _selectedVideo = file;
+          _selectedCover = null;
+          _isInitialized = false;
           _videoDuration = duration;
           _trimStart = 0.0;
           _trimEnd = 1.0;
@@ -90,29 +99,53 @@ class _CreateReelScreenState extends State<CreateReelScreen>
 
   Future<Duration> _getVideoDuration(File file) async {
     final controller = VideoPlayerController.file(file);
-    await controller.initialize();
-    final duration = controller.value.duration;
-    controller.dispose();
-    return duration;
+    try {
+      await controller.initialize();
+      return controller.value.duration;
+    } finally {
+      await controller.dispose();
+    }
   }
 
   void _initializeController(File file) {
     _controller?.dispose();
-    _controller = VideoPlayerController.file(file)
-      ..initialize().then((_) {
-        if (mounted) {
-          setState(() {
-            _isInitialized = true;
-            _controller!.setLooping(true);
-            _controller!.play();
-          });
-        }
-      });
+    final controller = VideoPlayerController.file(file);
+    _controller = controller;
+    _isInitialized = false;
+    controller.initialize().then((_) {
+      if (mounted && identical(_controller, controller)) {
+        setState(() => _isInitialized = true);
+        controller.setLooping(true);
+        controller.play();
+      }
+    });
+  }
+
+  Future<void> _pickCover() async {
+    if (_selectedVideo == null || _isPosting) return;
+    try {
+      final image = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1080,
+        maxHeight: 1080,
+        imageQuality: 85,
+      );
+      if (image != null && mounted) {
+        setState(() => _selectedCover = File(image.path));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not select cover image: $error')),
+        );
+      }
+    }
   }
 
   void _removeVideo() {
     setState(() {
       _selectedVideo = null;
+      _selectedCover = null;
       _controller?.dispose();
       _controller = null;
       _isInitialized = false;
@@ -132,7 +165,10 @@ class _CreateReelScreenState extends State<CreateReelScreen>
       return;
     }
 
-    setState(() => _isPosting = true);
+    setState(() {
+      _isPosting = true;
+      _uploadStage = 'Uploading video…';
+    });
 
     try {
       final currentUserId = SupabaseService().currentUser?.id;
@@ -148,18 +184,37 @@ class _CreateReelScreenState extends State<CreateReelScreen>
         bytes: bytes,
         contentType: 'video/mp4',
       );
+      if (videoUrl == null || videoUrl.isEmpty) {
+        throw StateError('Video upload did not return a playable URL.');
+      }
 
-      // Thumbnail generation is not available offline; the UI falls back
-      // to the video URL.
-      String? thumbnailUrl = null;
+      String? thumbnailUrl;
+      if (_selectedCover != null) {
+        if (mounted) setState(() => _uploadStage = 'Uploading cover image…');
+        final coverBytes = await _selectedCover!.readAsBytes();
+        thumbnailUrl = await SupabaseService().uploadFile(
+          bucket: SparrowConstants.bucketReels,
+          path: '${currentUserId}_reel_cover_${DateTime.now().millisecondsSinceEpoch}.jpg',
+          bytes: coverBytes,
+          contentType: 'image/jpeg',
+        );
+        if (thumbnailUrl == null || thumbnailUrl.isEmpty) {
+          throw StateError('Cover image upload failed.');
+        }
+      }
 
+      if (mounted) setState(() => _uploadStage = 'Publishing reel…');
       // Create reel
       await SupabaseService().client.from(SparrowConstants.tableReels).insert({
         'user_id': currentUserId,
         'caption': _captionController.text.trim(),
+        'accessibility_description': normalizeReelDescription(_descriptionController.text),
         'video_url': videoUrl,
         'thumbnail_url': thumbnailUrl,
         'music_title': _musicController.text.trim().isEmpty ? null : _musicController.text.trim(),
+        'music_artist': _musicArtistController.text.trim().isEmpty
+            ? null
+            : _musicArtistController.text.trim(),
         'duration_seconds': _videoDuration.inSeconds,
         'created_at': DateTime.now().toIso8601String(),
       });
@@ -286,6 +341,18 @@ class _CreateReelScreenState extends State<CreateReelScreen>
   Widget _buildVideoEditor() {
     return Column(
       children: [
+        if (_isPosting)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const LinearProgressIndicator(),
+                const SizedBox(height: 6),
+                Text(_uploadStage, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ],
+            ),
+          ),
         // Video preview
         Expanded(
           flex: 3,
@@ -331,12 +398,55 @@ class _CreateReelScreenState extends State<CreateReelScreen>
           ),
         ),
 
-        // Controls
-        Container(
+        // Controls remain scrollable on smaller screens when accessibility
+        // descriptions and optional cover previews are present.
+        Expanded(
+          flex: 2,
+          child: SingleChildScrollView(
+            child: Container(
           color: SparrowColors.surface,
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
+              Row(
+                children: [
+                  if (_selectedCover != null) ...[
+                    Semantics(
+                      label: 'Selected reel cover image',
+                      image: true,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.file(
+                          _selectedCover!,
+                          width: 58,
+                          height: 76,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isPosting ? null : _pickCover,
+                      icon: const Icon(Icons.image_outlined),
+                      label: Text(_selectedCover == null ? 'Choose cover image' : 'Change cover image'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(color: SparrowColors.border),
+                      ),
+                    ),
+                  ),
+                  if (_selectedCover != null)
+                    IconButton(
+                      tooltip: 'Remove cover image',
+                      onPressed: _isPosting ? null : () => setState(() => _selectedCover = null),
+                      icon: const Icon(Icons.close, color: Colors.white),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
               // Trim button
               if (!_isEditing)
                 SizedBox(
@@ -384,11 +494,32 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                 ),
               ),
 
+              const SizedBox(height: 8),
+
+              TextField(
+                controller: _descriptionController,
+                maxLines: 2,
+                maxLength: 500,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Video description for screen readers',
+                  labelStyle: TextStyle(color: SparrowColors.textSecondary),
+                  hintText: 'Describe important visual details (optional)',
+                  hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: SparrowColors.border),
+                  ),
+                  counterStyle: TextStyle(color: SparrowColors.textTertiary),
+                ),
+              ),
+
               const SizedBox(height: 12),
 
               // Music
               TextField(
                 controller: _musicController,
+                maxLength: 160,
                 style: const TextStyle(color: Colors.white, fontSize: 16),
                 decoration: InputDecoration(
                   hintText: 'Add music (optional)',
@@ -400,6 +531,23 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                     height: 24,
                     colorFilter: ColorFilter.mode(SparrowColors.textTertiary, BlendMode.srcIn),
                   ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _musicArtistController,
+                maxLength: 120,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Artist (optional credit)',
+                  labelStyle: TextStyle(color: SparrowColors.textSecondary),
+                  hintText: 'Enter artist name',
+                  hintStyle: TextStyle(color: SparrowColors.textTertiary),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: SparrowColors.border),
+                  ),
+                  counterText: '',
                 ),
               ),
 
@@ -426,6 +574,8 @@ class _CreateReelScreenState extends State<CreateReelScreen>
                 ],
               ),
             ],
+          ),
+            ),
           ),
         ),
       ],

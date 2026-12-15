@@ -7,6 +7,7 @@ import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/services/conversation_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
+import 'package:sparrow/core/utils/chirp_sort.dart';
 import 'package:sparrow/presentation/components/followers_list_sheet.dart';
 import 'package:sparrow/presentation/components/profile_reviews_section.dart';
 
@@ -100,10 +101,12 @@ class _UserProfileScreenState extends State<UserProfileScreen>
           .select()
           .eq('user_id', _profile!['id'])
           .order('created_at', ascending: false);
+      final chirps = List<Map<String, dynamic>>.from(response);
+      sortChirpsForProfile(chirps);
 
       if (mounted) {
         setState(() {
-          _chirps = List<Map<String, dynamic>>.from(response);
+          _chirps = chirps;
         });
       }
     } catch (e) {
@@ -653,6 +656,21 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               ),
             ),
           ),
+          if (chirp['pinned_at'] != null)
+            Positioned(
+              top: 6,
+              left: 6,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.all(5),
+                  child: Icon(Icons.push_pin, size: 14, color: Colors.white),
+                ),
+              ),
+            ),
           if (isVideo)
             Positioned(
               bottom: 4,

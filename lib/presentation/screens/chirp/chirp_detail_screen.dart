@@ -13,6 +13,9 @@ import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
+import 'package:sparrow/core/utils/comment_sort.dart';
+import 'package:sparrow/core/utils/comment_filter.dart';
+import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
@@ -46,8 +49,10 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
   bool _isLoadingComments = false;
   bool _isSaved = false;
   final TextEditingController _commentController = TextEditingController();
+  final TextEditingController _commentSearchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _showAllComments = false;
+  String _commentSortMode = 'newest';
   String? _replyingTo; // comment id whose reply input is open
   final Map<String, TextEditingController> _replyControllers = {};
   StreamSubscription<List<Map<String, dynamic>>>? _commentTypingSubscription;
@@ -58,6 +63,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _commentSortMode = AppPreferencesService().commentSortMode;
     _loadPost();
     _loadComments();
     _loadCollections();
@@ -195,6 +201,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     _commentTypingSubscription?.cancel();
     _stopCommentTyping();
     _commentController.dispose();
+    _commentSearchController.dispose();
     _scrollController.dispose();
     for (final c in _replyControllers.values) c.dispose();
     super.dispose();
@@ -274,6 +281,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
       });
 
       final topLevel = all.where((c) => c['parent_id'] == null).toList();
+      sortComments(topLevel, mode: _commentSortMode, likeCounts: _commentLikeCounts);
       final repliesByParent = <String, List<Map<String, dynamic>>>{};
       for (final c in all) {
         final pid = c['parent_id'];
@@ -360,6 +368,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
         _commentLikeStatus = likeStatus;
         _commentLikeCounts = likeCounts;
         _commentPinnedStatus = pinnedStatus;
+        sortComments(_topLevelComments, mode: _commentSortMode, likeCounts: _commentLikeCounts);
       });
     }
   }
@@ -375,6 +384,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
       _commentLikeCounts[commentId] = currentlyFluttered
           ? (currentCount - 1).clamp(0, 1000000)
           : currentCount + 1;
+      sortComments(_topLevelComments, mode: _commentSortMode, likeCounts: _commentLikeCounts);
     });
 
     try {
@@ -390,6 +400,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
       setState(() {
         _commentLikeStatus[commentId] = currentlyFluttered;
         _commentLikeCounts[commentId] = currentCount;
+        sortComments(_topLevelComments, mode: _commentSortMode, likeCounts: _commentLikeCounts);
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -823,6 +834,10 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     final isCarousel = mediaUrls.length > 1;
     final fluttersCount = _getFluttersCount();
     final commentsCount = _getCommentsCount();
+    final visibleComments = filterComments(
+      _topLevelComments,
+      query: _commentSearchController.text,
+    );
     final isLiked = _getIsLiked();
     final caption = _chirp!['caption'] as String?;
     final location = _chirp!['location'] as String?;
@@ -926,6 +941,73 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
             ),
             child: Column(
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+                  child: Row(
+                    children: [
+                      Text('Comments', style: Theme.of(context).textTheme.titleSmall),
+                      const Spacer(),
+                      PopupMenuButton<String>(
+                        tooltip: 'Sort comments',
+                        initialValue: _commentSortMode,
+                        onSelected: (mode) {
+                          setState(() {
+                            _commentSortMode = mode;
+                            sortComments(_topLevelComments, mode: mode, likeCounts: _commentLikeCounts);
+                          });
+                          AppPreferencesService().setCommentSortMode(mode);
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(value: 'newest', child: Text('Newest first')),
+                          PopupMenuItem(value: 'top', child: Text('Top liked')),
+                          PopupMenuItem(value: 'oldest', child: Text('Oldest first')),
+                        ],
+                        child: Row(
+                          children: [
+                            Text(
+                              switch (_commentSortMode) {
+                                'top' => 'Top liked',
+                                'oldest' => 'Oldest',
+                                _ => 'Newest',
+                              },
+                              style: TextStyle(color: SparrowColors.textSecondary, fontSize: 12),
+                            ),
+                            const Icon(Icons.expand_more, size: 18),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_topLevelComments.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                    child: TextField(
+                      controller: _commentSearchController,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        hintText: 'Search comments or people',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        suffixIcon: _commentSearchController.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear comment search',
+                                onPressed: () {
+                                  _commentSearchController.clear();
+                                  setState(() {});
+                                },
+                                icon: const Icon(Icons.close, size: 18),
+                              ),
+                        isDense: true,
+                        filled: true,
+                        fillColor: SparrowColors.surfaceVariant,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
                 // Comments list
                 Expanded(
                   child: _isLoadingComments
@@ -939,11 +1021,20 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                                 ),
                               ),
                             )
-                          : ListView.builder(
+                          : visibleComments.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'No comments match your search',
+                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                      color: SparrowColors.textSecondary,
+                                    ),
+                                  ),
+                                )
+                              : ListView.builder(
                               padding: const EdgeInsets.all(16),
-                              itemCount: _topLevelComments.length,
+                              itemCount: visibleComments.length,
                               itemBuilder: (context, index) {
-                                final comment = _topLevelComments[index];
+                                final comment = visibleComments[index];
                                 final commentProfile = comment['profiles'] as Map<String, dynamic>?;
                                 return _buildComment(comment, commentProfile);
                               },

@@ -40,6 +40,8 @@ class AppPreferencesService {
   String get typingIndicatorEmoji => _readString('typing_indicator_emoji', '');
   String get typingIndicatorAnimation => _readString('typing_indicator_animation', 'dots');
   String get typingIndicatorColor => _readString('typing_indicator_color', '#FF6B35');
+  String get commentSortMode => _readString('comment_sort_mode', 'newest');
+
   List<String> get recentSearches {
     final value = _prefsBox?.get('recent_searches');
     if (value is! List) return const [];
@@ -161,6 +163,11 @@ class AppPreferencesService {
 
   Future<void> setRecentSearches(List<String> searches) async {
     await _prefsBox?.put('recent_searches', searches.take(10).toList());
+  }
+
+  Future<void> setCommentSortMode(String mode) async {
+    if (!const {'newest', 'top', 'oldest'}.contains(mode)) return;
+    await _writeString('comment_sort_mode', mode);
   }
 
   /// Returns a human-readable label for the current theme mode.

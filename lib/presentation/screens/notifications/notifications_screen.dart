@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/services/supabase_service.dart';
+import 'package:sparrow/core/utils/notification_filter.dart';
 
 /// Notifications screen — lists the signed-in user's activity
 /// (flutters, follows, mentions, comments) from the notifications table.
@@ -19,6 +20,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   List<Map<String, dynamic>> _notifications = [];
   bool _isLoading = true;
   bool _isMarkingRead = false;
+  bool _isLoadingMore = false;
+  bool _hasMore = true;
+  String _selectedFilter = 'all';
+  static const int _pageSize = 50;
+  final TextEditingController _searchController = TextEditingController();
+
+  List<Map<String, dynamic>> get _visibleNotifications => filterNotifications(
+        _notifications,
+        category: _selectedFilter,
+        query: _searchController.text,
+      );
+
+  int _unreadInCategory(String category) => _notifications
+      .where((notification) => notification['is_read'] != true)
+      .where((notification) => notificationMatchesCategory(notification, category))
+      .length;
 
   @override
   void initState() {
@@ -26,33 +43,45 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _loadNotifications();
   }
 
-  Future<void> _loadNotifications({bool markRead = false}) async {
-    try {
-      final userId = SupabaseService().currentUser?.id;
-      if (userId == null) {
-        if (mounted) setState(() => _isLoading = false);
-        return;
-      }
+  Future<void> _loadNotifications({bool refresh = true}) async {
+    if (!refresh && (_isLoadingMore || !_hasMore)) return;
+    final userId = SupabaseService().currentUser?.id;
+    if (userId == null) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
 
+    final offset = refresh ? 0 : _notifications.length;
+    if (!refresh && mounted) setState(() => _isLoadingMore = true);
+    try {
       final response = await SupabaseService().client
           .from(SparrowConstants.tableNotifications)
           .select()
           .eq('user_id', userId)
           .order('created_at', ascending: false)
-          .limit(50);
+          .range(offset, offset + _pageSize - 1);
 
       if (mounted) {
+        final page = List<Map<String, dynamic>>.from(response);
         setState(() {
-          _notifications = List<Map<String, dynamic>>.from(response);
+          if (refresh) {
+            _notifications = page;
+          } else {
+            _notifications.addAll(page);
+          }
+          _hasMore = page.length == _pageSize;
           _isLoading = false;
         });
       }
-
-      if (markRead) {
-        await _markAllRead();
+    } catch (error) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load notifications: $error')),
+        );
       }
-    } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+    } finally {
+      if (!refresh && mounted) setState(() => _isLoadingMore = false);
     }
   }
 
@@ -61,7 +90,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final userId = SupabaseService().currentUser?.id;
     if (userId == null) return;
 
-    _isMarkingRead = true;
+    if (mounted) setState(() => _isMarkingRead = true);
     try {
       await SupabaseService().client
           .from(SparrowConstants.tableNotifications)
@@ -75,10 +104,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           }
         });
       }
-    } catch (e) {
-      // Best effort — the list is still shown
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not mark notifications read: $error')),
+        );
+      }
     } finally {
-      _isMarkingRead = false;
+      if (mounted) setState(() => _isMarkingRead = false);
+      else _isMarkingRead = false;
     }
   }
 
@@ -96,6 +130,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final userId = SupabaseService().currentUser?.id;
     final id = notification['id'] as String?;
     if (userId != null && id != null && notification['is_read'] != true) {
+      _refreshNotificationReadState(id);
       _markOneRead(id, userId);
     }
 
@@ -136,6 +171,29 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     // Fallback: no destination — just leave (notification already marked read)
   }
 
+  Future<void> _setNotificationRead(Map<String, dynamic> notification, bool isRead) async {
+    final id = notification['id'] as String?;
+    final userId = SupabaseService().currentUser?.id;
+    if (id == null || userId == null) return;
+    final previous = notification['is_read'] == true;
+    if (previous == isRead) return;
+    setState(() => notification['is_read'] = isRead);
+    try {
+      await SupabaseService().client
+          .from(SparrowConstants.tableNotifications)
+          .update({'is_read': isRead})
+          .eq('id', id)
+          .eq('user_id', userId);
+    } catch (error) {
+      if (mounted) {
+        setState(() => notification['is_read'] = previous);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update notification: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _markOneRead(String id, String userId) async {
     try {
       await SupabaseService()
@@ -172,14 +230,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _onRefresh() async {
-    await _loadNotifications(markRead: true);
+    await _loadNotifications();
   }
 
   @override
   void dispose() {
-    // Mark unread notifications as read once the screen closes so the
-    // app stays honest (no fake badges after viewing).
-    _markAllRead();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -267,29 +323,119 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               ),
             ),
           IconButton(
-            icon: const Icon(Icons.done_all_outlined),
+            icon: _isMarkingRead
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.done_all_outlined),
             tooltip: 'Mark all as read',
-            onPressed: _isLoading ? null : _markAllRead,
+            onPressed: _isLoading || _isMarkingRead ? null : _markAllRead,
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _onRefresh,
-        color: SparrowColors.primary,
-        backgroundColor: SparrowColors.surface,
-        child: _isLoading
-            ? const Center(
-                child: CircularProgressIndicator(color: SparrowColors.primary),
-              )
-            : _notifications.isEmpty
-                ? _buildEmptyState()
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    itemCount: _notifications.length,
-                    itemBuilder: (context, index) =>
-                        _buildNotificationTile(_notifications[index]),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator(color: SparrowColors.primary))
+          : RefreshIndicator(
+              onRefresh: _onRefresh,
+              color: SparrowColors.primary,
+              backgroundColor: SparrowColors.surface,
+              child: _buildNotificationList(),
+            ),
+    );
+  }
+
+  Widget _buildNotificationList() {
+    const filters = <Map<String, String>>[
+      {'id': 'all', 'label': 'All'},
+      {'id': 'unread', 'label': 'Unread'},
+      {'id': 'follows', 'label': 'Follows'},
+      {'id': 'likes', 'label': 'Likes'},
+      {'id': 'comments', 'label': 'Comments'},
+      {'id': 'stories', 'label': 'Stories'},
+      {'id': 'mentions', 'label': 'Mentions'},
+      {'id': 'reviews', 'label': 'Reviews'},
+    ];
+    final notifications = _visibleNotifications;
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      children: [
+        SizedBox(
+          height: 44,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: filters.length,
+            separatorBuilder: (context, index) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final filter = filters[index];
+              final id = filter['id']!;
+              final unread = id == 'all' ? _unreadCount : _unreadInCategory(id);
+              return ChoiceChip(
+                label: Text(unread > 0 ? '${filter['label']} · $unread' : filter['label']!),
+                selected: _selectedFilter == id,
+                onSelected: (_) => setState(() => _selectedFilter = id),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _searchController,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Search notifications',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _searchController.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() {});
+                    },
                   ),
-      ),
+            isDense: true,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_notifications.isEmpty && _selectedFilter == 'all' && _searchController.text.isEmpty)
+          SizedBox(height: 420, child: _buildEmptyState())
+        else if (notifications.isEmpty)
+          SizedBox(
+            height: 300,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.filter_alt_off, size: 42, color: SparrowColors.textTertiary),
+                  const SizedBox(height: 12),
+                  Text('No matching notifications', style: Theme.of(context).textTheme.titleMedium),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _selectedFilter = 'all';
+                      _searchController.clear();
+                    }),
+                    child: const Text('Clear filters'),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else ...notifications.map(_buildNotificationTile),
+        if (_hasMore && _notifications.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Center(
+              child: OutlinedButton.icon(
+                onPressed: _isLoadingMore ? null : () => _loadNotifications(refresh: false),
+                icon: _isLoadingMore
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.expand_more),
+                label: Text(_isLoadingMore ? 'Loading…' : 'Load older notifications'),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -371,11 +517,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             Container(
               width: 8,
               height: 8,
+              margin: const EdgeInsets.only(right: 4),
               decoration: const BoxDecoration(
                 color: SparrowColors.primary,
                 shape: BoxShape.circle,
               ),
             ),
+          PopupMenuButton<bool>(
+            tooltip: 'Notification options',
+            onSelected: (read) => _setNotificationRead(notification, read),
+            itemBuilder: (context) => [
+              PopupMenuItem(value: !isRead, child: Text(isRead ? 'Mark as unread' : 'Mark as read')),
+            ],
+            icon: const Icon(Icons.more_vert, size: 20),
+          ),
         ],
         ),
       ),

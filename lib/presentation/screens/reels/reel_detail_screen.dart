@@ -13,6 +13,11 @@ import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
 import 'package:sparrow/presentation/components/share_sheet.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
+import 'package:sparrow/core/utils/reel_accessibility.dart';
+import 'package:sparrow/core/utils/reel_playback_speed.dart';
+import 'package:sparrow/core/utils/comment_filter.dart';
+import 'package:sparrow/core/utils/comment_sort.dart';
+import 'package:sparrow/core/services/app_preferences_service.dart';
 
 /// Curated emoji set for comment reactions (Instagram-parity picker).
 const List<String> _reactionEmojis = [
@@ -33,6 +38,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
   Map<String, dynamic>? _reel;
   List<Map<String, dynamic>> _topLevelComments = [];
   Map<String, List<Map<String, dynamic>>> _repliesByParent = {};
+  String _commentSortMode = 'newest';
   List<Map<String, dynamic>> _collections = [];
   Map<String, bool> _commentLikeStatus = {};
   Map<String, int> _commentLikeCounts = {};
@@ -45,6 +51,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
   bool _isLoading = true;
   bool _isLoadingComments = false;
   final TextEditingController _commentController = TextEditingController();
+  final TextEditingController _commentSearchController = TextEditingController();
   final FocusNode _commentFocusNode = FocusNode();
   StreamSubscription<List<Map<String, dynamic>>>? _commentTypingSubscription;
   Timer? _commentTypingTimer;
@@ -55,10 +62,12 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
   late VideoPlayerController _controller;
   bool _isInitialized = false;
   bool _isPlaying = true;
+  double _playbackSpeed = 1;
 
   @override
   void initState() {
     super.initState();
+    _commentSortMode = AppPreferencesService().commentSortMode;
     _loadReel();
     _loadComments();
     _loadCollections();
@@ -195,6 +204,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
     _stopCommentTyping();
     _commentFocusNode.dispose();
     _commentController.dispose();
+    _commentSearchController.dispose();
     for (final c in _replyControllers.values) c.dispose();
     _controller.dispose();
     super.dispose();
@@ -316,6 +326,11 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
         setState(() {
           _topLevelComments = topLevel;
           _repliesByParent = repliesByParent;
+          sortComments(
+            _topLevelComments,
+            mode: _commentSortMode,
+            likeCounts: _commentLikeCounts,
+          );
           _isLoadingComments = false;
         });
         _loadCommentLikes();
@@ -377,6 +392,11 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
         _commentLikeStatus = likeStatus;
         _commentLikeCounts = likeCounts;
         _commentPinnedStatus = pinnedStatus;
+        sortComments(
+          _topLevelComments,
+          mode: _commentSortMode,
+          likeCounts: _commentLikeCounts,
+        );
       });
     }
   }
@@ -639,6 +659,12 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
     });
   }
 
+  void _cyclePlaybackSpeed() {
+    final nextSpeed = nextReelPlaybackSpeed(_playbackSpeed);
+    setState(() => _playbackSpeed = nextSpeed);
+    if (_isInitialized) _controller.setPlaybackSpeed(nextSpeed);
+  }
+
   Future<void> _addComment({String? parentId}) async {
     await _stopCommentTyping();
     final content = _commentController.text.trim();
@@ -846,6 +872,10 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
 
     final profile = _reel!['profiles'] as Map<String, dynamic>?;
     final caption = _reel!['caption'] as String?;
+    final accessibleLabel = reelAccessibleLabel(
+      description: _reel!['accessibility_description'] as String?,
+      caption: caption,
+    );
     final musicTitle = _reel!['music_title'] as String?;
     final musicArtist = _reel!['music_artist'] as String?;
     final fluttersCount = _getFluttersCount();
@@ -865,11 +895,41 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
               Center(
                 child: AspectRatio(
                   aspectRatio: _controller.value.aspectRatio,
-                  child: VideoPlayer(_controller),
+                  child: Semantics(
+                    label: accessibleLabel,
+                    image: true,
+                    child: VideoPlayer(_controller),
+                  ),
                 ),
               )
             else
               Center(child: CircularProgressIndicator(color: SparrowColors.primary)),
+
+            Positioned(
+              top: 56,
+              right: 16,
+              child: SafeArea(
+                child: Semantics(
+                  button: true,
+                  label: '${_playbackSpeed}x playback speed. Tap to change speed.',
+                  child: Material(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _cyclePlaybackSpeed,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        child: Text(
+                          '${_playbackSpeed}×',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
 
             // Gradient overlay at bottom
             Positioned(
@@ -1409,6 +1469,10 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
   }
 
   Widget _buildCommentsPanel() {
+    final visibleComments = filterComments(
+      _topLevelComments,
+      query: _commentSearchController.text,
+    );
     return Container(
       height: 350,
       decoration: BoxDecoration(
@@ -1446,6 +1510,41 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
                     color: SparrowColors.textSecondary,
                   ),
                 ),
+                const SizedBox(width: 8),
+                PopupMenuButton<String>(
+                  tooltip: 'Sort comments',
+                  initialValue: _commentSortMode,
+                  onSelected: (mode) {
+                    setState(() {
+                      _commentSortMode = mode;
+                      sortComments(
+                        _topLevelComments,
+                        mode: mode,
+                        likeCounts: _commentLikeCounts,
+                      );
+                    });
+                    AppPreferencesService().setCommentSortMode(mode);
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'newest', child: Text('Newest first')),
+                    PopupMenuItem(value: 'top', child: Text('Top liked')),
+                    PopupMenuItem(value: 'oldest', child: Text('Oldest first')),
+                  ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        switch (_commentSortMode) {
+                          'top' => 'Top liked',
+                          'oldest' => 'Oldest',
+                          _ => 'Newest',
+                        },
+                        style: TextStyle(color: SparrowColors.textSecondary, fontSize: 12),
+                      ),
+                      const Icon(Icons.expand_more, size: 18),
+                    ],
+                  ),
+                ),
                 const Spacer(),
                 IconButton(
                   icon: SvgPicture.asset(
@@ -1460,6 +1559,35 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
           ),
 
           const Divider(height: 1, color: SparrowColors.divider),
+          if (_topLevelComments.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+              child: TextField(
+                controller: _commentSearchController,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Search comments or people',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: _commentSearchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear comment search',
+                          onPressed: () {
+                            _commentSearchController.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: SparrowColors.surfaceVariant,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
 
           // Comments list
           Expanded(
@@ -1474,11 +1602,20 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
                           ),
                         ),
                       )
-                    : ListView.builder(
+                    : visibleComments.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No comments match your search',
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: SparrowColors.textSecondary,
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
                         padding: const EdgeInsets.all(16),
-                        itemCount: _topLevelComments.length,
+                        itemCount: visibleComments.length,
                         itemBuilder: (context, index) {
-                          final comment = _topLevelComments[index];
+                          final comment = visibleComments[index];
                           final commentProfile = comment['profiles'] as Map<String, dynamic>?;
                           return _buildComment(comment, commentProfile);
                         },
