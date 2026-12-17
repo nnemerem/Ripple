@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/notification_preferences.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/core/services/app_preferences_service.dart';
 
 /// Notification preferences screen — toggles for each notification
 /// category plus the master push switch.
@@ -22,22 +23,30 @@ class _NotificationPreferencesScreenState
   @override
   void initState() {
     super.initState();
-    _prefs = NotificationPreferencesStore.instance.prefs;
+    _prefs = NotificationPreferences.fromMap(
+      AppPreferencesService().notificationPreferences,
+    );
   }
 
   Future<void> _save() async {
     setState(() => _isSaving = true);
-    NotificationPreferencesStore.instance.setPrefs(_prefs);
-    // TODO: persist to Supabase/local storage when credentials exist.
-    if (mounted) {
-      setState(() => _isSaving = false);
+    try {
+      await AppPreferencesService().setNotificationPreferences(_prefs.toMap());
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Notification preferences saved.'),
+          content: const Text('Notification preferences saved on this device.'),
           backgroundColor: SparrowColors.primary,
           behavior: SnackBarBehavior.floating,
         ),
       );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save notification preferences. Try again.')),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -164,8 +173,9 @@ class _NotificationPreferencesScreenState
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Push notifications require device permission. '
-                  'Toggle them on here, then grant permission when prompted.',
+                  'These preferences are saved on this device. Push delivery also '
+                  'requires device permission; changing these options does not '
+                  'request permission or enable server-side push delivery.',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: SparrowColors.textSecondary,
                   ),

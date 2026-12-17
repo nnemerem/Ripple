@@ -1,232 +1,41 @@
-# Ripple App - Agent Handover Document
+# Sparrow — Agent Handover
 
-**Project**: Ripple (Instagram-like social app)  
-**Repo**: https://github.com/nnemerem/Idk  
-**Branch**: `arena/92f36cc9-idk`  
-**Status**: Code complete, CI blocked by GitHub runner network
+## Project identity
 
----
+**Sparrow** is a Flutter social app built from the BookNest codebase/template and shaped toward a highly detailed Instagram-like experience. **Ripple** was the earlier name chosen for this same app; references to Ripple in older docs are historical, not a separate project.
 
-## 🎯 Project Overview
+## Repository reality
 
-**Ripple** - "Your Visual Social World" - A complete Instagram clone built with Flutter + Supabase.
+- Flutter / Dart app in `lib/`, Supabase backend integration in `lib/services/` and `supabase/`.
+- Current application identifier/name comes from `pubspec.yaml` (`sparrow`) and `SparrowConstants.appName`.
+- The product is substantial but not feature-complete or verified equivalent to Instagram. Use `docs/INSTAGRAM_PARITY.md` for the source-reviewed feature inventory, gaps, and verification gates.
+- `docs/LAUNCH_AUDIT.md` describes legacy BookNest release work; do not assume every statement applies to the current Sparrow product without checking the code.
+- The old README and this handover previously described an earlier Ripple implementation and were misleading. Keep project documentation anchored to the actual current code and call out source-only versus verified functionality.
 
-### Core Features (ALL IMPLEMENTED)
-- **Feed**: Posts with images/carousels/videos, likes, comments, shares, saves
-- **Stories**: 24hr ephemeral content with text, stickers, drawing tools
-- **Reels**: Vertical video feed with music, trimming, effects
-- **Explore**: Category tabs (For You, Following, Reels, Shop, Music, Travel, Food, Style, Art, Sports)
-- **DMs**: Real-time chat with media support
-- **Profile**: Posts/Reels/Saved tabs, followers/following, edit profile
-- **Create Flows**: Post (multi-image), Reel (video + trim), Story (media + draw)
-- **Guest Mode**: "Check It Out" button → anonymous auth → browse only, auth prompts for actions
+## Current work in progress
 
-### Tech Stack
-| Layer | Technology |
-|-------|------------|
-| Framework | Flutter 3.19.6+ |
-| Language | Dart 3.x |
-| Backend | Supabase (PostgreSQL + Auth + Realtime + Storage) |
-| Routing | go_router 17.3+ (StatefulShellRoute.indexedStack) |
-| State | setState + Supabase Streams |
-| Media | image_picker, video_player, cached_network_image |
-| Icons | flutter_svg (50+ custom SVG icons) |
-| Theme | Custom Dark: Amber → Copper → Rose gradient |
+Notification preferences now persist locally using the existing Hive-backed `AppPreferencesService`. The screen loads stored values, saves category settings including the master push toggle, and clarifies that device permission and server-side push delivery are separate. `NotificationPreferences.isEnabled` now treats mentions independently from tags. Unit coverage includes a Hive close/reopen round-trip test, though it could not be executed without Flutter.
 
----
+Feed post menus now have working Copy link, Share, Report, and Not interested actions. Hiding a post persists locally, removes it from subsequent feed pages, offers Undo, and syncs a post-feedback row when the backend migration is present; the For You RPC excludes that user's flagged posts. Report opens the existing report form instead of showing a fake success message. Sparrow custom-scheme links now normalize chirp, Reel, user, search and write links to app routes, with the scheme registered for iOS and Android. Deep-link launches still require device verification.
 
-## ✅ What Works (100% Complete)
+Feed now starts on a basic For You page served by `get_for_you_posts` RPC. Its proposed-algorithm MVP gathers at most 700 candidates across recent discovery, followed creators, saved-caption topics and session-search topics, then scores the top 500 using freshness and weighted likes/comments/reposts (comments and reposts count more than likes) before creator-diversity reranking. Engagement/freshness is combined with a 70% long-term proxy combining followed-creator affinity with capped counts of saved-caption term matches and 30% session intent (caption matches against at most the ten latest search/watch/save/share signals, exponentially decayed over 24 hours and limited to 48 hours). Debounced query terms, successful saves, share-sheet opens and crossing 70% Reel playback are best-effort written as owner-scoped weighted intent signals; expired rows are pruned on subsequent signals. This remains a SQL/text heuristic—not embeddings, actual saved-topic vectors, continuous dwell-time modeling, a streaming event system or a trained recommender. A pure unit test for the 70% completion threshold was added but could not be run without Flutter. Migration `20261215000004_for_you_feed_rpc.sql` remains unapplied. Following and Favorites retain their own paginated queries. This is a starter popularity/freshness sort, not an Instagram-grade personalized recommender. Migration `20261215000004_for_you_feed_rpc.sql` must be deployed before the For You feed can load. Feed and detail surfaces decode PostgREST relation counts whether the API returns a map or list (and accept the source alias `flutters`), fixing missing/zero like counts. Chirp/Reel detail and Reel-feed queries no longer use `!inner` on likes, which previously could hide posts/Reels with no likes; they now filter embedded like rows to the current viewer using `filterLikesForUser`. Count and like-filter helpers have unit tests (not executable here without Flutter).
 
-### Codebase
-- **All screens**: Auth (splash, login, register), Feed, Reels, Explore, Profile, DMs, Create flows, Search
-- **Components**: PostCard, ReelCard, StoryRing, RippleBottomNav, StoryViewer
-- **Auth**: Email/password + anonymous (Guest Mode)
-- **Router**: 5-tab shell + create modals + auth guards
-- **Theme**: Amber→Copper→Rose dark theme, Material 3
-- **Icons**: 50+ SVG assets in `assets/icons/`
-- **Guest Mode**: `lib/core/utils/guest_mode.dart` - anonymous auth, auth-required dialogs
-- **AuthGuard**: `lib/core/utils/auth_guard.dart` - protects actions with `actionName` context
+Four unapplied SQL migrations address repository-level authorization gaps and For You: `20261215000001_harden_moderation_access.sql` restricts moderation to a trusted allowlist; `20261215000002_enforce_private_account_content.sql` adds audience-aware RLS for private content and related activity; `20261215000003_secure_profile_private_fields.sql` moves sensitive contact/demographic fields into an owner-only table; `20261215000004_for_you_feed_rpc.sql` implements server-ranked, paginated feed retrieval. All four SQL files parse with PostgreSQL grammar, but still require review, deployment and authorization/end-to-end tests. Moderator assignment is privileged and must never be self-service. Public Storage URLs remain a separate privacy gap.
 
-### Supabase
-- **Schema**: `supabase/migrations/20240101000000_initial_schema.sql` - complete with RLS
-- **Tables**: profiles, posts, reels, stories, follows, likes, comments, saved_posts, conversations, messages, notifications
-- **Storage**: 4 buckets needed (avatars, posts, reels, stories) - create in dashboard
-- **Auth**: Anonymous provider enabled for Guest Mode
+The stale Ripple-era README, setup guide, and handover were replaced with Sparrow-accurate project guidance that retains Ripple as the former name. The local run helper now uses compile-time Supabase defines without writing secrets to source. Android/iOS build workflows were aligned with the app's current config: removed a pinned DNS override and generated credential source file, used env-scoped dart-defines, updated Android Flutter to meet the declared minimum, and renamed artifacts to Sparrow. The static-audit false positives for natural “Dashboard” copy and multiline `CachedNetworkImage` calls were fixed in the audit tool.
 
-### Config
-- **Constants**: `lib/config/constants.dart` - routes, tables, UI constants
-- **Supabase Config**: `lib/config/constants.dart` uses `String.fromEnvironment` for `--dart-define` injection
-- **Theme**: `lib/config/theme.dart` - complete RippleColors + RippleTheme
+Current working branch: `arena/8bc32ebf-sparrow`. Changes are uncommitted; keep working on this branch.
 
----
+## Validation notes
 
-## ❌ What's Broken
+- `git diff --check` and `bash -n scripts/local_dev.sh` pass. The local helper was smoke-tested with a fake Flutter executable and forwards credentials/arguments as `--dart-define` values without writing config files.
+- `python3 tools/dart_static_audit.py` passes with zero violations after correcting two audit-rule false positives.
+- Flutter and Dart executables are not present in this environment, so Flutter tests/analyzer/build and actual GitHub Actions builds have not been run. Treat workflow configuration as source-reviewed, not build-verified.
 
-### GitHub Actions CI/CD
-**Location**: `.github/workflows/build-android.yml`
+## Working principles
 
-**Problem**: GitHub's hosted runners cannot reliably reach `pub.dev` and `storage.googleapis.com`
-
-| Attempted | Result |
-|-----------|--------|
-| Ubuntu + subosito/flutter-action (3.19.6, 3.22.3, 3.24.3) | ❌ `flutter pub get` timeout (exit 60/69/1) |
-| Ubuntu + cirrusci/flutter Docker | ❌ Docker pull fails |
-| Ubuntu + flutter-actions/setup-flutter | ❌ Download fails |
-| macOS runner | ❌ Same network issues |
-| Windows runner | ❌ PowerShell syntax + network |
-| DNS fixes, mirrors, cache | ❌ No difference |
-
-**Error Pattern**: `flutter pub get` fails with exit codes 60/69/1 - network unreachable to `pub.dev` / `storage.googleapis.com`
-
-**This is GitHub's runner infrastructure**, not the code. "Other agents" succeed because they use different runner environments (self-hosted, different cloud).
-
-### Current Workflow (`.github/workflows/build-android.yml`)
-```yaml
-# Minimal, correct, but blocked by GitHub network
-runs-on: ubuntu-latest
-steps:
-  - subosito/flutter-action@v2 (3.19.6)
-  - actions/setup-java@v5 (temurin 17)
-  - flutter pub get  # ← FAILS HERE
-  - flutter build apk --release --dart-define=...
-```
-
----
-
-## 🚀 How to Get APK Right Now (5 Minutes)
-
-### Option A: Build Locally (RECOMMENDED)
-```bash
-# 1. Clone
-git clone https://github.com/nnemerem/Idk.git
-cd Idk
-
-# 2. Configure Supabase (one-time, prompts for creds)
-./scripts/local_dev.sh
-
-# 3. Build release APK
-flutter build apk --release
-
-# 4. Install
-adb install build/app/outputs/flutter-apk/app-release.apk
-```
-
-### Option B: Use Working CI Service
-| Service | Free Tier | Setup |
-|---------|-----------|-------|
-| **Codemagic** | 500 min/mo | Connect GitHub → auto-build on push |
-| **Bitrise** | 200 min/mo | Similar |
-| **GitLab CI** | 400 min/mo | Push to GitLab, often better connectivity |
-
----
-
-## 📋 Supabase Setup Checklist (Do This First)
-
-| Task | Location | Status |
-|------|----------|--------|
-| Run SQL migration | Supabase SQL Editor → paste `supabase/migrations/20240101000000_initial_schema.sql` | 🔄 Do this |
-| Create storage buckets | Storage → New bucket: `avatars`, `posts`, `reels`, `stories` (public) | 🔄 Do this |
-| Enable Anonymous Auth | Authentication → Providers → Anonymous sign-ins | 🔄 Do this |
-| Add GitHub Secrets | Settings → Secrets → Actions: `SUPABASE_URL`, `SUPABASE_ANON_KEY` | ✅ Done |
-
----
-
-## 📁 Key Files Reference
-
-| File | Purpose |
-|------|---------|
-| `lib/main.dart` | App entry, Supabase init, MaterialApp.router |
-| `lib/config/constants.dart` | Routes, tables, UI constants, Supabase config via `String.fromEnvironment` |
-| `lib/config/theme.dart` | RippleColors (Amber→Copper→Rose), RippleTheme |
-| `lib/config/router.dart` | GoRouter with 5-tab shell, auth redirects, guest routes |
-| `lib/services/supabase_service.dart` | Singleton Supabase wrapper |
-| `lib/core/utils/guest_mode.dart` | GuestMode class - anonymous auth, auth dialogs |
-| `lib/core/utils/auth_guard.dart` | AuthGuard - protects actions with `actionName` |
-| `lib/presentation/components/ripple_bottom_nav.dart` | 5-tab bottom nav + create modal |
-| `lib/presentation/screens/auth/login_screen.dart` | Login + "Check It Out" guest button |
-| `lib/presentation/screens/auth/register_screen.dart` | Register + "Check It Out" guest button |
-| `lib/presentation/screens/feed/feed_screen.dart` | Feed with stories bar, infinite scroll |
-| `lib/presentation/screens/reels/reels_screen.dart` | Vertical Reels PageView |
-| `lib/presentation/screens/explore/explore_screen.dart` | Category tabs + 3-col grid |
-| `lib/presentation/screens/profile/profile_screen.dart` | Current user profile + guest indicator |
-| `lib/presentation/screens/create/create_post_screen.dart` | Multi-image picker, caption, location |
-| `lib/presentation/screens/create/create_reel_screen.dart` | Video picker + trim editor |
-| `lib/presentation/screens/create/create_story_screen.dart` | Media + text + draw + stickers |
-| `lib/presentation/screens/dms/dms_list_screen.dart` | Conversation list + unread counts |
-| `lib/presentation/screens/chat/chat_screen.dart` | Real-time messages + media |
-| `supabase/migrations/20240101000000_initial_schema.sql` | Complete schema + RLS |
-| `scripts/local_dev.sh` | Interactive Supabase config for local dev |
-| `SETUP_GUIDE.md` | Full setup instructions |
-| `README.md` | Project documentation |
-
----
-
-## 🔑 Key Implementation Details
-
-### Guest Mode Flow
-1. User taps "Check It Out" on Login/Register → `GuestMode.enterGuestMode(context)`
-2. Creates anonymous auth session via `signInAnonymously()`
-3. Router allows: Feed, Reels, Explore, Search, Post/Reel details, Public profiles
-4. Router blocks: DMs, Profile settings, Create flows, Edit profile
-5. AuthGuard catches blocked actions → shows "Sign In Required" dialog with "Continue as Guest" / "Sign Up"
-
-### AuthGuard Usage
-```dart
-// In screens - pass actionName for context-aware dialogs
-AuthGuard.run(context, onAuthenticated: () async { ... }, actionName: 'like');
-AuthGuard.run(context, onAuthenticated: () async { ... }, actionName: 'comment');
-AuthGuard.run(context, onAuthenticated: () async { ... }, actionName: 'save');
-```
-
-### Supabase Config Injection
-```dart
-// constants.dart - uses dart-define
-static String get supabaseUrl => String.fromEnvironment('SUPABASE_URL', defaultValue: '...');
-static String get supabaseAnonKey => String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: '...');
-
-// Build command:
-flutter build apk --release --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...
-```
-
-### Brand Colors (Amber → Copper → Rose)
-```dart
-// RippleColors.brandGradient
-Color(0xFFFF6B35),  // Vibrant amber
-Color(0xFFFF8C42),  // Light amber
-Color(0xFFE85D04),  // Copper-orange
-Color(0xFFD4A574),  // Warm copper
-Color(0xFFC97B4A),  // Deep copper
-Color(0xFFE94D6A),  // Rose
-Color(0xFFD63A5E),  // Deep rose
-```
-
----
-
-## 🎯 Next Agent Priority List
-
-1. **Build APK locally** - Verify everything works (5 min)
-2. **Set up Codemagic/Bitrise** - Replace broken GitHub Actions
-3. **Run Supabase migration** - Execute SQL in dashboard
-4. **Create storage buckets** - avatars, posts, reels, stories
-5. **Enable Anonymous Auth** - For Guest Mode
-6. **Test end-to-end** - Guest mode, auth, all screens
-6. **Add push notifications** - FCM/APNs (roadmap)
-7. **Add video compression** - Before upload (roadmap)
-8. **Add unit/widget tests** - Currently none
-
----
-
-## 📝 Notes for Next Agent
-
-- **Code is solid** - All features implemented, no known bugs
-- **Don't waste time on GitHub Actions** - It's a GitHub infrastructure issue
-- **Use Codemagic** - Free, reliable, connects to GitHub in 5 min
-- **All Supabase config is via `--dart-define`** - No hardcoded secrets
-- **Guest Mode is the differentiator** - Test it thoroughly
-- **50+ SVG icons** - All in `assets/icons/`, no emojis anywhere
-
----
-
-**Project Status**: ✅ Code Complete | ❌ CI Broken (GitHub infra) | 🔄 Supabase Setup Needed
-
-**Contact**: All context in this repo. Check `SETUP_GUIDE.md` and `README.md` for details.
+1. Continue building Sparrow (formerly Ripple), not an imagined clean-room clone or the obsolete separate Ripple handover.
+2. Prefer a concrete user-visible improvement with tests over broad completion claims.
+3. Check the parity tracker and the source before claiming a feature works. UI presence is not proof of backend, RLS, device, or end-to-end correctness.
+4. Do not claim push notifications, scheduling, video editing, or other integration-heavy features work merely because a screen/control exists.
+5. Do not change app version or create release tags unless explicitly requested.

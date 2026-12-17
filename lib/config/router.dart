@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
+import 'package:sparrow/core/utils/deep_link_router.dart';
 import 'package:sparrow/presentation/screens/auth/login_screen.dart';
 import 'package:sparrow/presentation/screens/auth/register_screen.dart';
 import 'package:sparrow/presentation/screens/auth/verify_email_screen.dart';
@@ -362,6 +363,9 @@ final GoRouter appRouter = GoRouter(
 );
 
 String? _redirect(BuildContext context, GoRouterState state) {
+  final deepLinkRoute = normalizeSparrowDeepLink(state.uri);
+  if (deepLinkRoute != null) return deepLinkRoute;
+
   final session = Supabase.instance.client.auth.currentSession;
   final isLoggedIn = session != null;
   final isGuest = GuestMode.isGuestMode;

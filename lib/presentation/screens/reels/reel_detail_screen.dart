@@ -18,6 +18,8 @@ import 'package:sparrow/core/utils/reel_accessibility.dart';
 import 'package:sparrow/core/utils/reel_playback_speed.dart';
 import 'package:sparrow/core/utils/comment_filter.dart';
 import 'package:sparrow/core/utils/comment_sort.dart';
+import 'package:sparrow/core/utils/relation_count.dart';
+import 'package:sparrow/core/utils/user_like_filter.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/presentation/components/animated_emoji_picker.dart';
 
@@ -215,14 +217,21 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
             profiles:user_id (id, username, display_name, avatar_url),
             flutters:reel_likes (count),
             comments:reel_comments (count),
-            is_liked:reel_likes!inner (user_id)
+            is_liked:reel_likes (user_id)
           ''')
           .eq('id', widget.reelId)
           .single();
 
+      final reel = Map<String, dynamic>.from(response);
+      final currentUserId = SupabaseService().currentUser?.id;
+      reel['is_liked'] = filterLikesForUser(
+        reel['is_liked'],
+        userId: currentUserId,
+      );
+
       if (mounted) {
         setState(() {
-          _reel = response;
+          _reel = reel;
           _isLoading = false;
         });
         _loadSavedState();
@@ -689,7 +698,9 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
           }
         }
         setState(() {
-          final fluttersCount = _reel!['likes']?['count'] ?? 0;
+          final fluttersCount = relationCount(
+            _reel!['likes'] ?? _reel!['flutters'],
+          );
           _reel!['likes'] = {'count': isLiked ? fluttersCount - 1 : fluttersCount + 1};
           _reel!['is_liked'] = !isLiked
               ? [
@@ -756,19 +767,12 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
     }, actionName: 'share');
   }
 
-  int _getFluttersCount() {
-    final flutters = _reel?['likes'];
-    if (flutters is Map && flutters['count'] != null) {
-      return flutters['count'] as int;
-    }
-    return 0;
-  }
+  int _getFluttersCount() =>
+      relationCount(_reel?['likes'] ?? _reel?['flutters']);
 
   int _getCommentsCount() {
-    final comments = _reel?['comments'];
-    if (comments is Map && comments['count'] != null) {
-      return comments['count'] as int;
-    }
+    final count = relationCount(_reel?['comments']);
+    if (_reel?['comments'] != null) return count;
     return _topLevelComments.length +
         _repliesByParent.values.expand((r) => r).length;
   }

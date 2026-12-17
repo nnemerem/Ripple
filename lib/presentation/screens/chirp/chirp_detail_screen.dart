@@ -16,6 +16,8 @@ import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
 import 'package:sparrow/core/utils/comment_sort.dart';
 import 'package:sparrow/core/utils/comment_filter.dart';
+import 'package:sparrow/core/utils/relation_count.dart';
+import 'package:sparrow/core/utils/user_like_filter.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
 import 'package:sparrow/presentation/components/animated_emoji_picker.dart';
@@ -212,14 +214,21 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
             profiles:user_id (id, username, display_name, avatar_url),
             flutters:post_likes (count),
             comments:post_comments (count),
-            is_liked:post_likes!inner (user_id)
+            is_liked:post_likes (user_id)
           ''')
           .eq('id', widget.chirpId)
           .single();
 
+      final post = Map<String, dynamic>.from(response);
+      final currentUserId = SupabaseService().currentUser?.id;
+      post['is_liked'] = filterLikesForUser(
+        post['is_liked'],
+        userId: currentUserId,
+      );
+
       if (mounted) {
         setState(() {
-          _chirp = response;
+          _chirp = post;
           _isLoading = false;
         });
         _loadSavedState();
@@ -651,7 +660,9 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
         }
 
         setState(() {
-          final fluttersCount = _chirp!['likes']?['count'] ?? 0;
+          final fluttersCount = relationCount(
+            _chirp!['likes'] ?? _chirp!['flutters'],
+          );
           _chirp!['likes'] = {'count': isLiked ? fluttersCount - 1 : fluttersCount + 1};
           _chirp!['is_liked'] = !isLiked
               ? [
@@ -713,19 +724,12 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
     }, actionName: 'share');
   }
 
-  int _getFluttersCount() {
-    final flutters = _chirp?['likes'];
-    if (flutters is Map && flutters['count'] != null) {
-      return flutters['count'] as int;
-    }
-    return 0;
-  }
+  int _getFluttersCount() =>
+      relationCount(_chirp?['likes'] ?? _chirp?['flutters']);
 
   int _getCommentsCount() {
-    final comments = _chirp?['comments'];
-    if (comments is Map && comments['count'] != null) {
-      return comments['count'] as int;
-    }
+    final count = relationCount(_chirp?['comments']);
+    if (_chirp?['comments'] != null) return count;
     return _topLevelComments.length +
         _repliesByParent.values.expand((r) => r).length;
   }

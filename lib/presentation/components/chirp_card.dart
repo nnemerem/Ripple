@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:sparrow/presentation/components/flutters_list_sheet.dart';
@@ -9,10 +10,12 @@ import 'package:video_player/video_player.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/core/utils/relation_count.dart';
 
 typedef FlutterCallback = void Function(String chirpId, bool currentlyFluttered);
 typedef SaveCallback = void Function(String chirpId);
 typedef ShareCallback = void Function(String chirpId);
+typedef HideCallback = void Function(String chirpId);
 typedef TapCallback = void Function();
 
 class ChirpCard extends StatelessWidget {
@@ -21,6 +24,7 @@ class ChirpCard extends StatelessWidget {
   final FlutterCallback onFlutter;
   final SaveCallback onSave;
   final ShareCallback onShare;
+  final HideCallback onHide;
   final TapCallback onTap;
 
   const ChirpCard({
@@ -30,6 +34,7 @@ class ChirpCard extends StatelessWidget {
     required this.onFlutter,
     required this.onSave,
     required this.onShare,
+    required this.onHide,
     required this.onTap,
   });
 
@@ -91,21 +96,9 @@ class ChirpCard extends StatelessWidget {
         .toList();
   }
 
-  int _getFluttersCount() {
-    final flutters = chirp['likes'];
-    if (flutters is Map && flutters['count'] != null) {
-      return flutters['count'] as int;
-    }
-    return 0;
-  }
+  int _getFluttersCount() => relationCount(chirp['likes'] ?? chirp['flutters']);
 
-  int _getCommentsCount() {
-    final comments = chirp['comments'];
-    if (comments is Map && comments['count'] != null) {
-      return comments['count'] as int;
-    }
-    return 0;
-  }
+  int _getCommentsCount() => relationCount(chirp['comments']);
 
   bool _getIsLiked() {
     final isLiked = chirp['is_liked'];
@@ -192,16 +185,25 @@ class ChirpCard extends StatelessWidget {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(SparrowConstants.borderRadiusLarge),
             ),
-            onSelected: (value) {
+            onSelected: (value) async {
               if (value == 'copy_link') {
+                final chirpId = chirp['id'] as String?;
+                if (chirpId != null) {
+                  await Clipboard.setData(
+                    ClipboardData(text: 'sparrow://chirp/$chirpId'),
+                  );
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Link copied to clipboard')),
+                  );
+                }
+              } else if (value == 'share') {
                 onShare(chirp['id'] as String);
+              } else if (value == 'not_interested') {
+                onHide(chirp['id'] as String);
               } else if (value == 'report') {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Thanks — our team reviews reports'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
+                final chirpId = chirp['id'] as String?;
+                if (chirpId != null) context.go('/report/chirp/$chirpId');
               }
             },
             itemBuilder: (context) => [
@@ -212,6 +214,26 @@ class ChirpCard extends StatelessWidget {
                     SvgPicture.asset('assets/icons/link.svg', width: 18, height: 18),
                     const SizedBox(width: 12),
                     const Text('Copy link'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'share',
+                child: Row(
+                  children: [
+                    SvgPicture.asset('assets/icons/send.svg', width: 18, height: 18),
+                    const SizedBox(width: 12),
+                    const Text('Share'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'not_interested',
+                child: Row(
+                  children: [
+                    const Icon(Icons.visibility_off_outlined, size: 18),
+                    const SizedBox(width: 12),
+                    const Text('Not interested'),
                   ],
                 ),
               ),

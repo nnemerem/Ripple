@@ -68,6 +68,9 @@ class SparrowConstants {
 
   // Database tables
   static const String tableProfiles = 'profiles';
+  static const String tableProfilePrivate = 'profile_private';
+  static const String tablePostFeedback = 'post_feedback';
+  static const String tableSearchIntentEvents = 'search_intent_events';
   static const String tableChirps = 'posts';
   static const String tableReels = 'reels';
   static const String tableStories = 'stories';

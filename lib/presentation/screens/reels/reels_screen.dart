@@ -7,6 +7,8 @@ import 'package:sparrow/config/router.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
+import 'package:sparrow/core/utils/relation_count.dart';
+import 'package:sparrow/core/utils/user_like_filter.dart';
 import 'package:sparrow/presentation/components/reel_card.dart';
 import 'package:sparrow/presentation/components/share_sheet.dart';
 
@@ -95,12 +97,19 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
             profiles:user_id (id, username, display_name, avatar_url),
             flutters:reel_likes (count),
             comments:reel_comments (count),
-            is_liked:reel_likes!inner (user_id)
+            is_liked:reel_likes (user_id)
           ''')
           .order('created_at', ascending: false)
           .range(_page * _perPage, (_page + 1) * _perPage - 1);
 
       final newReels = List<Map<String, dynamic>>.from(response);
+      final currentUserId = SupabaseService().currentUser?.id;
+      for (final reel in newReels) {
+        reel['is_liked'] = filterLikesForUser(
+          reel['is_liked'],
+          userId: currentUserId,
+        );
+      }
 
       if (mounted) {
         setState(() {
@@ -171,8 +180,9 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
         setState(() {
           final index = _reels.indexWhere((r) => r['id'] == reelId);
           if (index != -1) {
-            final flutters = _reels[index]['likes'];
-            final count = flutters is Map ? (flutters['count'] as int? ?? 0) : 0;
+            final count = relationCount(
+              _reels[index]['likes'] ?? _reels[index]['flutters'],
+            );
             _reels[index]['likes'] = {'count': currentlyFluttered ? count - 1 : count + 1};
             _reels[index]['is_liked'] = currentlyFluttered
                 ? <Map<String, dynamic>>[]
@@ -206,6 +216,18 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
             'reel_id': reelId,
             'created_at': DateTime.now().toIso8601String(),
           });
+        }
+        if (!isSaved) {
+          final reel = _reels.firstWhere(
+            (item) => item['id'] == reelId,
+            orElse: () => <String, dynamic>{},
+          );
+          final caption = reel['caption'] as String?;
+          if (caption != null && caption.trim().length >= 2) {
+            SupabaseService()
+                .recordRecommendationSignal(caption, signalType: 'save')
+                .catchError((_) {});
+          }
         }
         if (mounted) {
           setState(() {
@@ -246,6 +268,11 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
           break;
         }
       }
+      if (caption != null && caption.trim().length >= 2) {
+        SupabaseService()
+            .recordRecommendationSignal(caption, signalType: 'share')
+            .catchError((_) {});
+      }
       ShareSheet.show(
         context,
         link: 'sparrow://reel/$reelId',
@@ -261,6 +288,18 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
 
   void _onProfileTap(String username) {
     context.go('/user/$username');
+  }
+
+  void _onWatchedReel(String reelId) {
+    for (final reel in _reels) {
+      if (reel['id'] != reelId) continue;
+      final caption = reel['caption'] as String?;
+      if (caption == null || caption.trim().length < 2) return;
+      SupabaseService()
+          .recordRecommendationSignal(caption, signalType: 'watch')
+          .catchError((_) {});
+      return;
+    }
   }
 
   void _onSearchRelated(String query) {
@@ -300,6 +339,7 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
                   onComment: _onCommentReel,
                   onProfileTap: _onProfileTap,
                   onSearch: _onSearchRelated,
+                  onWatched: _onWatchedReel,
                 );
               },
             ),

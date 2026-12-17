@@ -4,9 +4,8 @@
 /// follows, mentions, tags, and shares are all on. Each toggle controls
 /// whether the app creates/shows that category of notification.
 ///
-/// Persistence (Supabase row or local storage) is intentionally a follow-up
-/// so this screen can ship and be verified without new dependencies or
-/// credentials.
+/// These preferences are persisted locally on this device. Server-side
+/// synchronization and push-delivery enforcement are separate concerns.
 class NotificationPreferences {
   /// Flutters on your chirps and reels.
   bool postLikes;
@@ -53,6 +52,7 @@ class NotificationPreferences {
     'mention': mentions,
     'tag': tags,
     'share': shares,
+    'push_enabled': pushEnabled,
   };
 
   /// Whether a given notification type is enabled.
@@ -69,6 +69,7 @@ class NotificationPreferences {
       case 'follow':
         return follows;
       case 'mention':
+        return mentions;
       case 'tag':
         return tags;
       case 'share':
@@ -91,25 +92,5 @@ class NotificationPreferences {
       shares: map['share'] as bool? ?? true,
       pushEnabled: map['push_enabled'] as bool? ?? true,
     );
-  }
-}
-
-/// In-memory preference store for the current session.
-///
-/// Replace with Supabase/local-storage persistence when credentials are
-/// available. The UI reads/writes through this so swapping the backend is
-/// a one-line change.
-class NotificationPreferencesStore {
-  static final NotificationPreferencesStore instance =
-      NotificationPreferencesStore._();
-
-  NotificationPreferencesStore._();
-
-  var _prefs = NotificationPreferences();
-
-  NotificationPreferences get prefs => _prefs;
-
-  void setPrefs(NotificationPreferences prefs) {
-    _prefs = prefs;
   }
 }

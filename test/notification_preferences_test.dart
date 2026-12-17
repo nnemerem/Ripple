@@ -30,6 +30,7 @@ void main() {
       expect(map['mention'], isTrue);
       expect(map['tag'], isTrue);
       expect(map['share'], isTrue);
+      expect(map['push_enabled'], isTrue);
     });
   });
 
@@ -47,10 +48,17 @@ void main() {
       expect(prefs.isEnabled('unknown_type'), isTrue);
     });
 
-    test('returns false when disabled', () {
-      final prefs = NotificationPreferences(postLikes: false, follows: false);
+    test('returns false when disabled and keeps mentions distinct from tags', () {
+      final prefs = NotificationPreferences(
+        postLikes: false,
+        follows: false,
+        mentions: false,
+        tags: true,
+      );
       expect(prefs.isEnabled('post_like'), isFalse);
       expect(prefs.isEnabled('follow'), isFalse);
+      expect(prefs.isEnabled('mention'), isFalse);
+      expect(prefs.isEnabled('tag'), isTrue);
       expect(prefs.isEnabled('reel_like'), isTrue); // unrelated still on
     });
   });

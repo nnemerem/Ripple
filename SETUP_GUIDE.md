@@ -1,97 +1,70 @@
-# Ripple - Quick Setup & GitHub Actions Build Guide
+# Sparrow — Setup Guide
 
-## 🚀 One-Time Setup (5 minutes)
+Sparrow (formerly Ripple) is an Instagram-inspired Flutter app based on the BookNest codebase/template. Its features and current limitations are tracked in [`docs/INSTAGRAM_PARITY.md`](docs/INSTAGRAM_PARITY.md); do not assume every visible screen is backed by a deployed or verified feature.
 
-### 1. Create Supabase Project
-1. Go to [supabase.com](https://supabase.com) → New Project
-2. Wait for database to provision (~2 min)
-3. Go to **Project Settings → API** → Copy:
-   - `Project URL` → `SUPABASE_URL`
-   - `anon/public` key → `SUPABASE_ANON_KEY`
-4. Go to **Authentication → Providers** → Enable **Anonymous sign-ins** (for Guest Mode)
+## Requirements
 
-### 2. Add GitHub Secrets
-In your GitHub repo: **Settings → Secrets and variables → Actions → New repository secret**
+- Flutter SDK 3.24.4 or later (the Android build workflow uses 3.24.4; `pubspec.yaml` currently requires Flutter 3.22+).
+- A Supabase project for backend-backed app flows.
+- Android Studio/Xcode as applicable to your target platform.
 
-| Secret Name | Value |
-|-------------|-------|
-| `SUPABASE_URL` | `https://xxxxx.supabase.co` |
-| `SUPABASE_ANON_KEY` | `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...` |
+## Run locally
 
-### 3. Run Database Migrations
-In Supabase Dashboard → **SQL Editor** → Run the migrations from `README.md` (or run `supabase db push` if using CLI)
+Install dependencies:
 
----
-
-## 📱 Get Your Build
-
-### Option A: Automatic on Tag (Recommended)
-```bash
-# Create and push a version tag
-git tag v1.0.0
-git push origin v1.0.0
-```
-→ Check **Actions tab** → Wait for green check → **Download artifacts** or **GitHub Release**
-
-### Option B: Manual Trigger
-1. Go to **Actions → Build Android** → **Run workflow**
-2. Select branch → **Run workflow**
-3. Wait ~5 min → **Download APK/AAB from artifacts**
-
-### Option C: Local Build (if you install Flutter)
 ```bash
 flutter pub get
-flutter build apk --release  # Android
-# flutter build ipa --release  # iOS (macOS only)
 ```
 
----
-
-## 🔧 Local Development
+Start the app and provide Supabase credentials interactively (the script does not write credentials to source):
 
 ```bash
-# 1. Copy config template
-cp lib/config/supabase_config.dart lib/config/supabase_config.local.dart
-
-# 2. Edit with YOUR credentials
-# (This file is gitignored)
-
-# 3. Run
-flutter run
+./scripts/local_dev.sh
 ```
 
----
+Or pass them directly:
 
-## 📦 What You Get
+```bash
+flutter run \
+  --dart-define=SUPABASE_URL=https://your-project.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=your-public-anon-key
+```
 
-| Artifact | Use Case |
-|----------|----------|
-| `app-arm64-v8a-release.apk` | Modern Android (64-bit) |
-| `app-armeabi-v7a-release.apk` | Older Android (32-bit) |
-| `app-x86_64-release.apk` | Android emulators |
-| `app-release.aab` | **Google Play Store upload** |
-| `Ripple.ipa` | iOS Ad Hoc / TestFlight |
+The client must only receive the public anon/publishable key. Never embed a Supabase service-role key in the app. For non-interactive use, environment variables `SUPABASE_URL` and `SUPABASE_ANON_KEY` can be set before running `scripts/local_dev.sh`.
 
----
+## Supabase setup
 
-## 🐛 Troubleshooting
+Before enabling backend-backed journeys:
 
-| Issue | Fix |
-|-------|-----|
-| `SUPABASE_URL not set` | Add secrets in GitHub repo settings |
-| `Anonymous auth failed` | Enable Anonymous provider in Supabase Auth settings |
-| `Build fails on pub get` | Check `pubspec.yaml` for version conflicts |
-| `iOS build fails` | Requires Apple Developer account for signing |
+1. Review the migrations in `supabase/migrations/` and apply them to the intended project in order (using the Supabase CLI or dashboard SQL editor).
+2. Verify row-level security policies, grants, indexes, storage bucket visibility/limits/policies, and Realtime publication settings.
+3. Configure authentication providers required by the flows you intend to test.
+4. Exercise both authorized and unauthorized access paths. A migration existing in Git does not mean it has been deployed or is secure.
 
----
+The app uses `SUPABASE_URL` and `SUPABASE_ANON_KEY` compile-time defines in `lib/config/constants.dart`. If missing, Sparrow shows a configuration error rather than silently starting with invalid credentials.
 
-## 🎯 Next Steps After Install
+## Build and test
 
-1. Open app → **"Check It Out"** (Guest Mode - browse only)
-2. Tap heart/comment/save → **Sign Up prompt appears**
-3. Create account → Full access (post, reel, DM, follow)
-4. Profile → **"Switch to Real Account"** to exit guest mode
+```bash
+flutter analyze
+flutter test
+python3 tools/dart_static_audit.py
+```
 
----
+Android debug build:
 
-**Need help?** Check the Actions logs or create an issue!
+```bash
+flutter build apk --debug \
+  --dart-define=SUPABASE_URL=https://your-project.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=your-public-anon-key
+```
+
+For store releases, review the release workflows and signing configuration first. Do not create release tags or publish artifacts as part of routine development.
+
+## CI
+
+`.github/workflows/build-android.yml` runs on pushes to `main` and `arena/*`, pull requests to `main`, and manual dispatch. It uses GitHub Actions secrets `SUPABASE_URL` and `SUPABASE_ANON_KEY` for the release build and uploads a `sparrow-release-apk` artifact. The anon key is public by design, but should still be supplied using the configured secret rather than committed into source. Verify the workflow result before relying on its APK.
+
+## Product verification
+
+Use `docs/INSTAGRAM_PARITY.md` for acceptance criteria. Critical work remains around deployed-schema/RLS verification, end-to-end account and privacy journeys, media editing/upload robustness, push delivery, and device/platform QA. UI and source-level tests alone do not establish production readiness or Instagram parity.

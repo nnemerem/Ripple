@@ -4,8 +4,10 @@ import 'package:video_player/video_player.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:sparrow/config/theme.dart';
 import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/core/utils/relation_count.dart';
 import 'package:sparrow/core/utils/reel_accessibility.dart';
 import 'package:sparrow/core/utils/reel_playback_speed.dart';
+import 'package:sparrow/core/utils/reel_watch_progress.dart';
 
 typedef FlutterCallback = void Function(String reelId, bool currentlyFluttered);
 typedef SaveCallback = void Function(String reelId);
@@ -13,6 +15,7 @@ typedef ShareCallback = void Function(String reelId);
 typedef CommentCallback = void Function(String reelId);
 typedef ProfileTapCallback = void Function(String username);
 typedef ReelSearchCallback = void Function(String query);
+typedef ReelWatchedCallback = void Function(String reelId);
 
 class ReelCard extends StatefulWidget {
   final Map<String, dynamic> reel;
@@ -24,6 +27,7 @@ class ReelCard extends StatefulWidget {
   final CommentCallback onComment;
   final ProfileTapCallback onProfileTap;
   final ReelSearchCallback onSearch;
+  final ReelWatchedCallback onWatched;
 
   const ReelCard({
     super.key,
@@ -36,6 +40,7 @@ class ReelCard extends StatefulWidget {
     required this.onComment,
     required this.onProfileTap,
     required this.onSearch,
+    required this.onWatched,
   });
 
   @override
@@ -48,6 +53,7 @@ class _ReelCardState extends State<ReelCard> {
   bool _isPlaying = false;
   bool _showControls = true;
   double _playbackSpeed = 1;
+  bool _reportedHighCompletion = false;
 
   @override
   void initState() {
@@ -77,6 +83,7 @@ class _ReelCardState extends State<ReelCard> {
     try {
       await _controller.initialize();
       _controller.setLooping(true);
+      _controller.addListener(_reportHighCompletion);
       if (mounted) {
         setState(() {
           _isInitialized = true;
@@ -88,6 +95,22 @@ class _ReelCardState extends State<ReelCard> {
       }
     } catch (e) {
       // Video failed to load
+    }
+  }
+
+  void _reportHighCompletion() {
+    if (_reportedHighCompletion ||
+        !widget.isCurrent ||
+        !_isInitialized ||
+        !_controller.value.isPlaying) {
+      return;
+    }
+    if (reachedHighReelCompletion(
+      position: _controller.value.position,
+      duration: _controller.value.duration,
+    )) {
+      _reportedHighCompletion = true;
+      widget.onWatched(widget.reel['id'] as String);
     }
   }
 
@@ -463,21 +486,10 @@ class _ReelCardState extends State<ReelCard> {
     );
   }
 
-  int _getFluttersCount() {
-    final flutters = widget.reel['likes'];
-    if (flutters is Map && flutters['count'] != null) {
-      return flutters['count'] as int;
-    }
-    return 0;
-  }
+  int _getFluttersCount() =>
+      relationCount(widget.reel['likes'] ?? widget.reel['flutters']);
 
-  int _getCommentsCount() {
-    final comments = widget.reel['comments'];
-    if (comments is Map && comments['count'] != null) {
-      return comments['count'] as int;
-    }
-    return 0;
-  }
+  int _getCommentsCount() => relationCount(widget.reel['comments']);
 
   bool _getIsLiked() {
     final isLiked = widget.reel['is_liked'];
