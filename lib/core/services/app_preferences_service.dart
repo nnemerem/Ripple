@@ -4,10 +4,9 @@ import 'package:path_provider/path_provider.dart';
 
 /// App-wide user preferences persisted locally via Hive.
 ///
-/// Covers theme mode, data usage, content preferences, language, and
-/// accessibility settings. Replaces the in-memory
-/// `NotificationPreferencesStore` pattern with durable local storage so
-/// preferences survive app restarts.
+/// Covers theme mode, data usage, content preferences, language,
+/// accessibility settings, and notification preferences. Hive-backed local
+/// storage keeps these choices available across app restarts.
 class AppPreferencesService {
   AppPreferencesService._internal();
   static final AppPreferencesService _instance = AppPreferencesService._internal();
@@ -36,6 +35,29 @@ class AppPreferencesService {
   /// Whether push notifications are enabled at the app level.
   bool get pushEnabled => _readBool('push_enabled', true);
 
+  /// Notification-category preferences persisted on this device.
+  Map<String, bool> get notificationPreferences => {
+    'post_like': _readBool('notification_post_like', true),
+    'reel_like': _readBool('notification_reel_like', true),
+    'post_comment': _readBool('notification_post_comment', true),
+    'reel_comment': _readBool('notification_reel_comment', true),
+    'follow': _readBool('notification_follow', true),
+    'mention': _readBool('notification_mention', true),
+    'tag': _readBool('notification_tag', true),
+    'share': _readBool('notification_share', true),
+    'push_enabled': pushEnabled,
+  };
+
+  Future<void> setNotificationPreferences(Map<String, bool> values) async {
+    for (final entry in values.entries) {
+      if (entry.key == 'push_enabled') {
+        await setPushEnabled(entry.value);
+      } else {
+        await _writeBool('notification_${entry.key}', entry.value);
+      }
+    }
+  }
+
   String get typingIndicatorText => _readString('typing_indicator_text', 'is typing...');
   String get typingIndicatorEmoji => _readString('typing_indicator_emoji', '');
   String get typingIndicatorAnimation => _readString('typing_indicator_animation', 'dots');
@@ -44,6 +66,13 @@ class AppPreferencesService {
 
   List<String> get recentSearches {
     final value = _prefsBox?.get('recent_searches');
+    if (value is! List) return const [];
+    return value.whereType<String>().toList();
+  }
+
+  /// Post ids the user chose to hide from their feed on this device.
+  List<String> get hiddenChirpIds {
+    final value = _prefsBox?.get('hidden_chirp_ids');
     if (value is! List) return const [];
     return value.whereType<String>().toList();
   }
@@ -163,6 +192,14 @@ class AppPreferencesService {
 
   Future<void> setRecentSearches(List<String> searches) async {
     await _prefsBox?.put('recent_searches', searches.take(10).toList());
+  }
+
+  Future<void> setHiddenChirpIds(Iterable<String> ids) async {
+    final uniqueIds = ids.toSet().toList();
+    if (uniqueIds.length > 500) {
+      uniqueIds.removeRange(0, uniqueIds.length - 500);
+    }
+    await _prefsBox?.put('hidden_chirp_ids', uniqueIds);
   }
 
   Future<void> setCommentSortMode(String mode) async {

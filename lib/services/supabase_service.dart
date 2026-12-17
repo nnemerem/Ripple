@@ -2,6 +2,9 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sparrow/config/constants.dart';
+import 'package:sparrow/core/utils/relation_count.dart';
+import 'package:sparrow/core/utils/user_like_filter.dart';
+import 'package:sparrow/core/utils/for_you_post_mapper.dart';
 import 'package:sparrow/services/media_service.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
 
@@ -176,7 +179,23 @@ class SupabaseService {
         .eq('id', userId)
         .maybeSingle();
 
-    return response;
+    if (response == null || currentUser?.id != userId) return response;
+
+    // Personal contact/demographic fields live in an owner-only table. Fetch
+    // them only for the signed-in user's own profile; public profile reads
+    // never request those columns.
+    try {
+      final privateFields = await client
+          .from(SparrowConstants.tableProfilePrivate)
+          .select('email, phone_number, date_of_birth, gender')
+          .eq('user_id', userId)
+          .maybeSingle();
+      return {...response, ...?privateFields};
+    } catch (_) {
+      // Older projects may not have applied the migration yet. Public profile
+      // functionality remains available; private fields stay unavailable.
+      return response;
+    }
   }
 
   // Get profile by username
@@ -1598,6 +1617,73 @@ class SupabaseService {
     return suggested;
   }
 
+  /// Records a short-lived, account-scoped recommendation signal. Search and
+  /// watched/saved/shared content captions provide weak text-intent signals;
+  /// failures must never block the primary user action.
+  Future<void> recordRecommendationSignal(
+    String text, {
+    required String signalType,
+  }) async {
+    const allowedTypes = {'search', 'watch', 'save', 'share'};
+    final userId = currentUser?.id;
+    final normalized = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final boundedText = normalized.runes.take(120).toList().join();
+    if (userId == null ||
+        !allowedTypes.contains(signalType) ||
+        boundedText.runes.length < 2) {
+      return;
+    }
+    final events = client.from(SparrowConstants.tableSearchIntentEvents);
+    await events.delete().eq('user_id', userId).lt(
+          'created_at',
+          DateTime.now().subtract(const Duration(hours: 48)).toUtc().toIso8601String(),
+        );
+    await events.insert({
+      'user_id': userId,
+      'query_text': boundedText,
+      'signal_type': signalType,
+    });
+  }
+
+  /// Loads the server-ranked For You page. The RPC applies audience visibility
+  /// rules and creator diversity before offset pagination.
+  Future<List<Map<String, dynamic>>> getForYouPosts({
+    int limit = 11,
+    int offset = 0,
+  }) async {
+    final response = await client.rpc(
+      'get_for_you_posts',
+      params: {'p_limit': limit, 'p_offset': offset},
+    );
+    return mapForYouPostRows(response, viewerId: currentUser?.id);
+  }
+
+  /// Stores account-level "not interested" feedback for future For You pages.
+  Future<void> markPostNotInterested(String postId) async {
+    final userId = currentUser?.id;
+    if (userId == null) return;
+    await client.from(SparrowConstants.tablePostFeedback).upsert(
+      {
+        'user_id': userId,
+        'post_id': postId,
+        'feedback_type': 'not_interested',
+      },
+      onConflict: 'user_id,post_id',
+      ignoreDuplicates: true,
+    );
+  }
+
+  /// Removes the account-level "not interested" feedback (Undo).
+  Future<void> undoPostNotInterested(String postId) async {
+    final userId = currentUser?.id;
+    if (userId == null) return;
+    await client
+        .from(SparrowConstants.tablePostFeedback)
+        .delete()
+        .eq('user_id', userId)
+        .eq('post_id', postId);
+  }
+
   /// Trending posts: recent posts ranked by flutter count (most fluttered first).
   Future<List<Map<String, dynamic>>> getTrendingPosts({int limit = 20}) async {
     final response = await client
@@ -1606,15 +1692,23 @@ class SupabaseService {
           *,
           profiles:user_id (id, username, display_name, avatar_url),
           flutters:post_likes (count),
-          comments:post_comments (count)
+          comments:post_comments (count),
+          is_liked:post_likes (user_id)
         ''')
         .order('created_at', ascending: false)
         .limit(100);
 
     final posts = List<Map<String, dynamic>>.from(response);
+    final currentUserId = currentUser?.id;
+    for (final post in posts) {
+      post['is_liked'] = filterLikesForUser(
+        post['is_liked'],
+        userId: currentUserId,
+      );
+    }
     posts.sort((a, b) {
-      final aFlutters = (a['likes'] as Map?)?['count'] as int? ?? 0;
-      final bFlutters = (b['likes'] as Map?)?['count'] as int? ?? 0;
+      final aFlutters = relationCount(a['likes'] ?? a['flutters']);
+      final bFlutters = relationCount(b['likes'] ?? b['flutters']);
       return bFlutters.compareTo(aFlutters);
     });
     return posts.take(limit).toList();

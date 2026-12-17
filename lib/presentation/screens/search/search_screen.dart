@@ -9,6 +9,7 @@ import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
+import 'package:sparrow/core/utils/relation_count.dart';
 
 class SearchScreen extends StatefulWidget {
   final String initialQuery;
@@ -176,6 +177,11 @@ class _SearchScreenState extends State<SearchScreen> {
     final trimmed = query.trim();
     if (trimmed.length < 2) return;
     _addRecentSearch(trimmed);
+    // Search intent is a short-lived recommendation signal. Logging is
+    // best-effort and must never block or fail the visible search results.
+    SupabaseService()
+        .recordRecommendationSignal(trimmed, signalType: 'search')
+        .catchError((_) {});
 
     setState(() {
       _isSearching = true;
@@ -638,7 +644,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final username = profile != null
         ? (profile['username'] as String? ?? 'Unknown')
         : 'Unknown';
-    final fluttersCount = (chirp['likes'] as Map?)?['count'] as int? ?? 0;
+    final fluttersCount = relationCount(chirp['likes'] ?? chirp['flutters']);
     final chirpId = chirp['id'] as String?;
 
     return GestureDetector(

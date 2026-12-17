@@ -7,6 +7,9 @@ import 'package:sparrow/config/router.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
+import 'package:sparrow/core/services/app_preferences_service.dart';
+import 'package:sparrow/core/utils/relation_count.dart';
+import 'package:sparrow/core/utils/user_like_filter.dart';
 import 'package:sparrow/presentation/components/story_ring.dart';
 import 'package:sparrow/presentation/components/chirp_card.dart';
 import 'package:sparrow/presentation/components/share_sheet.dart';
@@ -28,17 +31,21 @@ class _FeedScreenState extends State<FeedScreen>
   StoryUserGroup? _ownStoryUser;
   final Set<String> _viewedStoryIds = {};
   final Set<String> _savedChirpIds = {};
+  final Set<String> _hiddenChirpIds = {};
   bool _isLoadingPosts = false;
+  String? _postsLoadError;
   bool _isLoadingStories = true;
   bool _hasMorePosts = true;
   int _postsPage = 0;
+  int _postsRequestGeneration = 0;
   static const int _postsPerPage = 10;
   int _unreadNotifications = 0;
-  String _feedMode = 'following';
+  String _feedMode = 'for_you';
 
   @override
   void initState() {
     super.initState();
+    _hiddenChirpIds.addAll(AppPreferencesService().hiddenChirpIds);
     _loadStories();
     _loadPosts();
     _loadSavedPosts();
@@ -227,9 +234,13 @@ class _FeedScreenState extends State<FeedScreen>
   }
 
   Future<void> _loadPosts({bool refresh = false}) async {
-    if (_isLoadingPosts) return;
+    if (_isLoadingPosts && !refresh) return;
+    final requestGeneration = ++_postsRequestGeneration;
 
-    setState(() => _isLoadingPosts = true);
+    setState(() {
+      _isLoadingPosts = true;
+      if (refresh) _postsLoadError = null;
+    });
 
     if (refresh) {
       _postsPage = 0;
@@ -239,77 +250,107 @@ class _FeedScreenState extends State<FeedScreen>
     try {
       final currentUserId = SupabaseService().currentUser?.id;
       if (currentUserId == null) {
-        if (mounted) setState(() => _isLoadingPosts = false);
-        return;
-      }
-
-      final Set<String> accountIds;
-      if (_feedMode == 'favorites') {
-        accountIds = (await SupabaseService().getFavoriteAccountIds()).toSet();
-      } else {
-        final follows = await SupabaseService().client
-            .from(SparrowConstants.tableFollows)
-            .select('following_id')
-            .eq('follower_id', currentUserId);
-        accountIds = (follows as List)
-            .map((row) => row['following_id'] as String?)
-            .whereType<String>()
-            .toSet()
-          ..add(currentUserId);
-      }
-
-      if (accountIds.isEmpty) {
-        if (mounted) {
-          setState(() {
-            _chirps = [];
-            _hasMorePosts = false;
-            _isLoadingPosts = false;
-          });
+        if (mounted && requestGeneration == _postsRequestGeneration) {
+          setState(() => _isLoadingPosts = false);
         }
         return;
       }
 
-      final response = await SupabaseService().client
-          .from(SparrowConstants.tableChirps)
-          .select('''
-            *,
-            profiles:user_id (id, username, display_name, avatar_url),
-            flutters:post_likes (count),
-            comments:post_comments (count),
-            is_liked:post_likes (user_id)
-          ''')
-          .inFilter('user_id', accountIds.toList())
-          .order('created_at', ascending: false)
-          .range(_postsPage * _postsPerPage, (_postsPage + 1) * _postsPerPage - 1);
+      late final List<Map<String, dynamic>> newPosts;
+      late final bool pageHasMore;
 
-      final newPosts = List<Map<String, dynamic>>.from(response);
-      for (final post in newPosts) {
-        final likes = post['is_liked'] as List<dynamic>? ?? const [];
-        post['is_liked'] = likes
-            .where((like) => like is Map && like['user_id'] == currentUserId)
-            .toList();
+      if (_feedMode == 'for_you') {
+        final page = await SupabaseService().getForYouPosts(
+          limit: _postsPerPage + 1,
+          offset: _postsPage * _postsPerPage,
+        );
+        pageHasMore = page.length > _postsPerPage;
+        newPosts = page.take(_postsPerPage).toList();
+      } else {
+        final Set<String> accountIds;
+        if (_feedMode == 'favorites') {
+          accountIds = (await SupabaseService().getFavoriteAccountIds()).toSet();
+        } else {
+          final follows = await SupabaseService().client
+              .from(SparrowConstants.tableFollows)
+              .select('following_id')
+              .eq('follower_id', currentUserId);
+          accountIds = (follows as List)
+              .map((row) => row['following_id'] as String?)
+              .whereType<String>()
+              .toSet()
+            ..add(currentUserId);
+        }
+
+        if (accountIds.isEmpty) {
+          if (mounted && requestGeneration == _postsRequestGeneration) {
+            setState(() {
+              _chirps = [];
+              _hasMorePosts = false;
+              _isLoadingPosts = false;
+            });
+          }
+          return;
+        }
+
+        final response = await SupabaseService().client
+            .from(SparrowConstants.tableChirps)
+            .select('''
+              *,
+              profiles:user_id (id, username, display_name, avatar_url),
+              flutters:post_likes (count),
+              comments:post_comments (count),
+              is_liked:post_likes (user_id)
+            ''')
+            .inFilter('user_id', accountIds.toList())
+            .order('created_at', ascending: false)
+            .range(_postsPage * _postsPerPage, (_postsPage + 1) * _postsPerPage - 1);
+        newPosts = List<Map<String, dynamic>>.from(response);
+        pageHasMore = newPosts.length >= _postsPerPage;
       }
 
+      if (!mounted || requestGeneration != _postsRequestGeneration) return;
+
+      for (final post in newPosts) {
+        post['is_liked'] = filterLikesForUser(
+          post['is_liked'],
+          userId: currentUserId,
+        );
+      }
+
+      final visiblePosts = newPosts
+          .where((post) => !_hiddenChirpIds.contains(post['id'] as String?))
+          .toList();
       if (mounted) {
         setState(() {
           if (refresh) {
-            _chirps = newPosts;
+            _chirps = visiblePosts;
           } else {
-            _chirps.addAll(newPosts);
+            _chirps.addAll(visiblePosts);
           }
-          _hasMorePosts = newPosts.length >= _postsPerPage;
+          _hasMorePosts = pageHasMore;
           _postsPage++;
           _isLoadingPosts = false;
+          _postsLoadError = null;
         });
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoadingPosts = false);
+      // If every item on this page was hidden, continue to the next page so
+      // the user doesn't get stuck at a blank feed despite more content.
+      if (visiblePosts.isEmpty && pageHasMore && mounted) {
+        await _loadPosts();
+      }
+    } catch (_) {
+      if (mounted && requestGeneration == _postsRequestGeneration) {
+        setState(() {
+          _isLoadingPosts = false;
+          _postsLoadError = 'Could not load posts. Check your connection and try again.';
+        });
       }
     }
   }
 
   void _onScroll() {
+    if (_postsLoadError != null) return;
     if (_scrollController.position.pixels >=
         _scrollController.position.maxScrollExtent - 200) {
       _loadPosts();
@@ -323,7 +364,12 @@ class _FeedScreenState extends State<FeedScreen>
 
   void _setFeedMode(String mode) {
     if (_feedMode == mode) return;
+    // Invalidate any in-flight page so a slow prior feed cannot overwrite the
+    // newly selected tab when its request eventually completes.
+    _postsRequestGeneration++;
     setState(() {
+      _isLoadingPosts = false;
+      _postsLoadError = null;
       _feedMode = mode;
       _chirps = [];
       _postsPage = 0;
@@ -333,10 +379,18 @@ class _FeedScreenState extends State<FeedScreen>
   }
 
   Widget _buildFeedModeSelector() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Row(
+    return SizedBox(
+      height: 56,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         children: [
+          ChoiceChip(
+            label: const Text('For You'),
+            selected: _feedMode == 'for_you',
+            onSelected: (_) => _setFeedMode('for_you'),
+          ),
+          const SizedBox(width: 8),
           ChoiceChip(
             label: const Text('Following'),
             selected: _feedMode == 'following',
@@ -349,7 +403,6 @@ class _FeedScreenState extends State<FeedScreen>
             selected: _feedMode == 'favorites',
             onSelected: (_) => _setFeedMode('favorites'),
           ),
-          const Spacer(),
           if (_feedMode == 'favorites')
             IconButton(
               tooltip: 'Manage Favorites',
@@ -406,8 +459,9 @@ class _FeedScreenState extends State<FeedScreen>
         setState(() {
           final index = _chirps.indexWhere((p) => p['id'] == chirpId);
           if (index != -1) {
-            final flutters = _chirps[index]['likes'];
-            final count = (flutters is Map ? (flutters['count'] as int? ?? 0) : 0);
+            final count = relationCount(
+              _chirps[index]['likes'] ?? _chirps[index]['flutters'],
+            );
             _chirps[index]['likes'] = {'count': currentlyFluttered ? count - 1 : count + 1};
             _chirps[index]['is_liked'] = currentlyFluttered
                 ? <Map<String, dynamic>>[]
@@ -468,6 +522,18 @@ class _FeedScreenState extends State<FeedScreen>
             'created_at': DateTime.now().toIso8601String(),
           });
         }
+        if (!isSaved) {
+          final post = _chirps.firstWhere(
+            (item) => item['id'] == chirpId,
+            orElse: () => <String, dynamic>{},
+          );
+          final caption = post['caption'] as String?;
+          if (caption != null && caption.trim().length >= 2) {
+            SupabaseService()
+                .recordRecommendationSignal(caption, signalType: 'save')
+                .catchError((_) {});
+          }
+        }
         if (mounted) {
           setState(() {
             if (isSaved) {
@@ -498,6 +564,105 @@ class _FeedScreenState extends State<FeedScreen>
     }, actionName: 'save');
   }
 
+  Future<void> _onHideChirp(String chirpId) async {
+    final index = _chirps.indexWhere((post) => post['id'] == chirpId);
+    if (index < 0) return;
+    final hiddenPost = _chirps[index];
+
+    setState(() {
+      _hiddenChirpIds.add(chirpId);
+      _chirps.removeAt(index);
+    });
+
+    try {
+      await AppPreferencesService().setHiddenChirpIds(_hiddenChirpIds);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _hiddenChirpIds.remove(chirpId);
+          _chirps.insert(index.clamp(0, _chirps.length).toInt(), hiddenPost);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not hide this post. Try again.')),
+        );
+      }
+      return;
+    }
+
+    var syncedToAccount = false;
+    if (SupabaseService().currentUser != null) {
+      try {
+        await SupabaseService().markPostNotInterested(chirpId);
+        syncedToAccount = true;
+      } catch (_) {
+        // Device-local hiding still works if backend feedback is unavailable.
+      }
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          syncedToAccount
+              ? 'Post hidden. We’ll use this feedback to improve your For You feed.'
+              : 'Post hidden from your feed on this device.',
+        ),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => _restoreHiddenChirp(chirpId, hiddenPost, index),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _restoreHiddenChirp(
+    String chirpId,
+    Map<String, dynamic> post,
+    int originalIndex,
+  ) async {
+    setState(() {
+      _hiddenChirpIds.remove(chirpId);
+      _chirps.insert(originalIndex.clamp(0, _chirps.length).toInt(), post);
+    });
+    try {
+      await AppPreferencesService().setHiddenChirpIds(_hiddenChirpIds);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _hiddenChirpIds.add(chirpId);
+        _chirps.removeWhere((item) => item['id'] == chirpId);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not undo this change.')),
+      );
+      return;
+    }
+
+    final hasAccount = SupabaseService().currentUser != null;
+    var syncedToAccount = false;
+    if (hasAccount) {
+      try {
+        await SupabaseService().undoPostNotInterested(chirpId);
+        syncedToAccount = true;
+      } catch (_) {
+        // The local undo remains applied; remote preference can be retried later.
+      }
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            syncedToAccount
+                ? 'Post restored and For You feedback removed.'
+                : hasAccount
+                    ? 'Post restored on this device; account feedback could not be removed.'
+                    : 'Post restored on this device.',
+          ),
+        ),
+      );
+    }
+  }
+
   void _onSharePost(String chirpId) {
     AuthGuard.run(context, onAuthenticated: () {
       final chirp = _chirps.firstWhere(
@@ -509,6 +674,11 @@ class _FeedScreenState extends State<FeedScreen>
       final text = author != null
           ? 'Check out this chirp by @$author on Sparrow!'
           : 'Check out this chirp on Sparrow!';
+      if (caption != null && caption.trim().length >= 2) {
+        SupabaseService()
+            .recordRecommendationSignal(caption, signalType: 'share')
+            .catchError((_) {});
+      }
 
       ShareSheet.show(
         context,
@@ -630,17 +800,17 @@ class _FeedScreenState extends State<FeedScreen>
             // Posts feed
             _chirps.isEmpty && !_isLoadingPosts
                 ? SliverFillRemaining(
-                    child: _buildEmptyState(),
+                    child: _postsLoadError == null
+                        ? _buildEmptyState()
+                        : _buildPostsErrorState(),
                   )
                 : SliverList(
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         if (index == _chirps.length) {
-                          return _isLoadingPosts
-                              ? _buildLoadingPost()
-                              : _hasMorePosts
-                                  ? const SizedBox.shrink()
-                                  : _buildEndOfFeed();
+                          if (_isLoadingPosts) return _buildLoadingPost();
+                          if (_postsLoadError != null) return _buildPostsRetryFooter();
+                          return _hasMorePosts ? const SizedBox.shrink() : _buildEndOfFeed();
                         }
                         return ChirpCard(
                           chirp: _chirps[index],
@@ -648,12 +818,13 @@ class _FeedScreenState extends State<FeedScreen>
                           onFlutter: _onFlutterChirp,
                           onSave: _onSaveChirp,
                           onShare: _onSharePost,
+                          onHide: _onHideChirp,
                           onTap: () => context.go(
                             '${SparrowConstants.routeFeed}/chirp/${_chirps[index]['id']}',
                           ),
                         );
                       },
-                      childCount: _chirps.length + (_hasMorePosts ? 1 : 0),
+                      childCount: _chirps.length + 1,
                     ),
                   ),
           ],
@@ -843,6 +1014,62 @@ class _FeedScreenState extends State<FeedScreen>
     );
   }
 
+  Widget _buildPostsErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_off_outlined,
+              size: 48,
+              color: SparrowColors.textTertiary,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              _postsLoadError!,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: SparrowColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () => _loadPosts(refresh: true),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPostsRetryFooter() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Text(
+              'Could not load more posts.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: SparrowColors.textSecondary,
+              ),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () => _loadPosts(),
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEmptyState() {
     return Center(
       child: Padding(
@@ -866,7 +1093,11 @@ class _FeedScreenState extends State<FeedScreen>
             ),
             const SizedBox(height: 24),
             Text(
-              _feedMode == 'favorites' ? 'No Favorites posts yet' : 'No posts yet',
+              _feedMode == 'favorites'
+                  ? 'No Favorites posts yet'
+                  : _feedMode == 'for_you'
+                      ? 'Your feed is getting ready'
+                      : 'No posts yet',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 color: SparrowColors.textPrimary,
               ),
@@ -875,7 +1106,9 @@ class _FeedScreenState extends State<FeedScreen>
             Text(
               _feedMode == 'favorites'
                   ? 'Add accounts to Favorites to see their posts here.'
-                  : 'Follow people to see their posts here',
+                  : _feedMode == 'for_you'
+                      ? 'Explore Sparrow and connect with people to get recommendations.'
+                      : 'Follow people to see their posts here.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: SparrowColors.textSecondary,
@@ -889,7 +1122,13 @@ class _FeedScreenState extends State<FeedScreen>
                     : SparrowConstants.routeExplore,
               ),
               icon: SvgPicture.asset('assets/icons/search.svg', width: 20, height: 20),
-              label: Text(_feedMode == 'favorites' ? 'Manage Favorites' : 'Explore People'),
+              label: Text(
+                _feedMode == 'favorites'
+                    ? 'Manage Favorites'
+                    : _feedMode == 'for_you'
+                        ? 'Explore'
+                        : 'Explore People',
+              ),
             ),
           ],
         ),

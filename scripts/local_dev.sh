@@ -1,48 +1,35 @@
-#!/bin/bash
-# Local development helper script
-# Usage: ./scripts/local_dev.sh
+#!/usr/bin/env bash
+# Start Sparrow with local Supabase credentials without writing them into source.
+# Usage: ./scripts/local_dev.sh [flutter run arguments...]
+set -euo pipefail
 
-set -e
-
-echo "🎨 Ripple Local Development Setup"
-echo "================================="
-
-CONFIG_FILE="lib/config/supabase_config.dart"
-
-if [ ! -f "$CONFIG_FILE" ]; then
-    echo "❌ Config file not found: $CONFIG_FILE"
-    exit 1
+if ! command -v flutter >/dev/null 2>&1; then
+  echo "Flutter SDK was not found on PATH." >&2
+  exit 1
 fi
 
-# Check if already configured
-if grep -q "your-project.supabase.co" "$CONFIG_FILE"; then
-    echo ""
-    echo "📝 Config needs your Supabase credentials!"
-    echo ""
-    echo "Get them from: https://supabase.com/dashboard/project/_/settings/api"
-    echo ""
-    read -p "Enter Supabase URL (https://xxx.supabase.co): " SUPABASE_URL
-    read -p "Enter Supabase Anon Key: " SUPABASE_ANON_KEY
+SUPABASE_URL=${SUPABASE_URL:-}
+SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
 
-    if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
-        echo "❌ Both values required!"
-        exit 1
-    fi
-
-    # Update config file
-    sed -i.bak "s|https://your-project.supabase.co|$SUPABASE_URL|" "$CONFIG_FILE"
-    sed -i.bak "s|your-anon-key-here|$SUPABASE_ANON_KEY|" "$CONFIG_FILE"
-    rm -f "$CONFIG_FILE.bak"
-
-    echo "✅ Config updated!"
-else
-    echo "✅ Config already has credentials"
+if [[ -z "$SUPABASE_URL" ]]; then
+  read -r -p "Supabase project URL: " SUPABASE_URL
+fi
+if [[ -z "$SUPABASE_ANON_KEY" ]]; then
+  read -r -s -p "Supabase anon key: " SUPABASE_ANON_KEY
+  printf '\n'
 fi
 
-echo ""
-echo "📦 Getting dependencies..."
+if [[ ! "$SUPABASE_URL" =~ ^https://[^/]+$ ]]; then
+  echo "Enter a valid HTTPS Supabase project URL without a trailing path." >&2
+  exit 1
+fi
+if [[ -z "$SUPABASE_ANON_KEY" ]]; then
+  echo "A Supabase anon key is required." >&2
+  exit 1
+fi
+
 flutter pub get
-
-echo ""
-echo "🚀 Starting app..."
-flutter run
+exec flutter run \
+  --dart-define="SUPABASE_URL=$SUPABASE_URL" \
+  --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
+  "$@"

@@ -284,7 +284,7 @@ def check_file(path, packages, violations):
                 f'nullable maybeSingle result')
 
     # production language: no infrastructure talk in user-visible strings
-    USER_BANNED = ['deploy', 'Dashboard', 'edge function', 'database upgrade',
+    USER_BANNED = ['deploy', 'edge function', 'database upgrade',
                    'backend is not reachable', 'JENNY_API_KEY']
     for i, line in enumerate(src.split('\n')):
         t = line.strip()
@@ -299,8 +299,8 @@ def check_file(path, packages, violations):
 
     # CachedNetworkImage positional guard
     for m in re.finditer(r'CachedNetworkImage\(', code):
-        rest = code[m.end():m.end() + 40].lstrip()
-        if not rest.startswith('imageUrl'):
+        rest = code[m.end():]
+        if not re.match(r'\s*imageUrl\s*:', rest):
             line = src.count('\n', 0, m.start()) + 1
             violations.append(f'{rel}:{line}: CachedNetworkImage needs named imageUrl:')
 

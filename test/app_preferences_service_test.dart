@@ -65,6 +65,17 @@ void main() {
     });
   });
 
+  group('AppPreferencesService.notificationPreferences', () {
+    test('defaults all categories and push to enabled', () {
+      final values = AppPreferencesService().notificationPreferences;
+      expect(values.keys, containsAll([
+        'post_like', 'reel_like', 'post_comment', 'reel_comment',
+        'follow', 'mention', 'tag', 'share', 'push_enabled',
+      ]));
+      expect(values.values.every((enabled) => enabled), isTrue);
+    });
+  });
+
   group('AppPreferencesService.commentSortMode', () {
     test('defaults to newest first', () {
       expect(AppPreferencesService().commentSortMode, 'newest');
@@ -74,6 +85,12 @@ void main() {
   group('AppPreferencesService.recentSearches', () {
     test('defaults to an empty history', () {
       expect(AppPreferencesService().recentSearches, isEmpty);
+    });
+  });
+
+  group('AppPreferencesService.hiddenChirpIds', () {
+    test('defaults to no hidden posts', () {
+      expect(AppPreferencesService().hiddenChirpIds, isEmpty);
     });
   });
 
