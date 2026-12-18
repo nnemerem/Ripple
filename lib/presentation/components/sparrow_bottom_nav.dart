@@ -20,6 +20,33 @@ class SparrowBottomNav extends StatefulWidget {
     required this.navigationShell,
   });
 
+  static void showCreateOptions(BuildContext context) {
+    if (GuestMode.isGuestMode) {
+      GuestMode.showAuthRequired(context, 'create chirps, reels, or stories');
+      return;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (context) => _CreateOptionsSheet(
+        onCreateChirp: () {
+          context.pop();
+          context.go(SparrowConstants.routeCreateChirp);
+        },
+        onCreateReel: () {
+          context.pop();
+          context.go(SparrowConstants.routeCreateReel);
+        },
+        onCreateStory: () {
+          context.pop();
+          context.go(SparrowConstants.routeCreateStory);
+        },
+      ),
+    );
+  }
+
   @override
   State<SparrowBottomNav> createState() => _SparrowBottomNavState();
 }
@@ -55,33 +82,6 @@ class _SparrowBottomNavState extends State<SparrowBottomNav> {
     widget.navigationShell.goBranch(
       index,
       initialLocation: index == currentIndex,
-    );
-  }
-
-  static void showCreateOptions(BuildContext context) {
-    if (GuestMode.isGuestMode) {
-      GuestMode.showAuthRequired(context, 'create chirps, reels, or stories');
-      return;
-    }
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (context) => _CreateOptionsSheet(
-        onCreateChirp: () {
-          context.pop();
-          context.go(SparrowConstants.routeCreateChirp);
-        },
-        onCreateReel: () {
-          context.pop();
-          context.go(SparrowConstants.routeCreateReel);
-        },
-        onCreateStory: () {
-          context.pop();
-          context.go(SparrowConstants.routeCreateStory);
-        },
-      ),
     );
   }
 

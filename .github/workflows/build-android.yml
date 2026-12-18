@@ -160,9 +160,14 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -o pipefail
+          # Fork pull requests do not receive Actions secrets. Use the same
+          # public placeholders as local source-only tests; APK creation and
+          # connection checks are skipped for those runs.
+          test_url="${SUPABASE_URL:-https://your-project.supabase.co}"
+          test_key="${SUPABASE_ANON_KEY:-your-anon-key-here}"
           flutter test \
-            --dart-define="SUPABASE_URL=$SUPABASE_URL" \
-            --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
+            --dart-define="SUPABASE_URL=$test_url" \
+            --dart-define="SUPABASE_ANON_KEY=$test_key" \
             2>&1 | tee test.log
 
       - name: Build release APK

@@ -63,9 +63,16 @@ the intended Sparrow target:
    `supabase db push --skip-vault --remote="$SUPABASE_ID" --yes`, reads migration
    history again, and performs the public Auth/Data API checks before building.
 
-Automatic pushes and pull requests **never** apply migrations. The separate
-**Actions → Supabase Migrations** workflow offers the same dry-run/apply choice
-without an APK build.
+Automatic pushes and pull requests **never** apply migrations. Pushes to `main`
+and `arena/*`, plus same-repository pull requests, can still produce an APK after
+public-configuration and connection checks. Fork pull requests run source checks
+with placeholder public configuration but cannot access repository secrets and
+do not produce an APK. The separate **Actions → Supabase Migrations** workflow
+offers the same dry-run/apply choice without an APK build.
+
+Even a dry run connects to the selected project and can initialize the CLI's
+temporary database login role. “Dry run” means no schema migrations are applied;
+it is not an offline or completely side-effect-free operation.
 
 ### Migration safety limits
 
@@ -118,8 +125,8 @@ days when available.
 ## Retired BookNest automation
 
 The legacy Android probes/releases, library import/CDN jobs, desktop auto-release,
-and BookNest Edge Function deploy templates were removed from the active
-workflow set. They targeted another project and could commit/push diagnostics or
+indiscriminate Actions-storage cleanup, and BookNest Edge Function deploy
+templates were removed from the active workflow set. They targeted another project and could commit/push diagnostics or
 mutate remote data. `supabase/config.toml` now names `sparrow`, and the current
 Flutter app has no call sites for the legacy `booknest-api` Edge Function.
 

@@ -104,7 +104,7 @@ FeedPageResult evaluateFeedPage({
       (maxRows == null || nextOffset < maxRows);
   final rows = refresh
       ? List<Map<String, dynamic>>.from(addedRows)
-      : List<Map<String, dynamic>>.from(currentRows)..addAll(addedRows);
+      : (List<Map<String, dynamic>>.from(currentRows)..addAll(addedRows));
 
   return FeedPageResult(
     rows: rows,

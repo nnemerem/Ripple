@@ -1326,6 +1326,7 @@ class _VideoStoryPlayer extends StatefulWidget {
   final VoidCallback? onEnded;
 
   const _VideoStoryPlayer({
+    super.key,
     required this.videoUrl,
     this.isPaused = false,
     this.onReady,

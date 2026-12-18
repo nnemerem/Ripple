@@ -13,7 +13,7 @@ The product target is Instagram's layout, navigation, gestures, visual hierarchy
 
 Any other visual or behavioral difference is a parity gap, not an intentional exception.
 
-**Last full source inventory:** 2026-11-22. **Focused source delta check:** 2026-12-15 (feed, notification preferences, custom links, relation-count handling and four new SQL migrations). The inventory describes code found in this repository; it does **not** certify a deployed Supabase project, RLS behavior, third-party configuration, production operations, or real-device behavior. The 2026-12-15 SQL files were grammar-parsed only, not run against PostgreSQL/Supabase. Recheck source and CI when updating this document; mark an item functionally verified only after its end-to-end acceptance checks pass.
+**Last full source inventory:** 2026-11-22. **Focused source delta check:** 2026-12-18 (feed/Explore/Reels pagination, internal back-stack navigation, saved media, profile pins/counts, and CI/Supabase workflows). The inventory describes code found in this repository; it does **not** certify a deployed Supabase project, hosted RLS behavior, third-party configuration, production operations, or real-device behavior. All 27 migrations pass PostgreSQL grammar checks and fresh/upgrade PGlite mock schema/behavior checks; PGlite does not prove real Supabase grants, JWT/RLS, PostgREST, Storage, or production compatibility. Dart tree-sitter parsing and actionlint are static checks, not Flutter analyzer/test or device verification. Recheck source and hosted CI when updating this document; mark an item functionally verified only after its end-to-end acceptance checks pass.
 
 ## How to read this tracker
 
