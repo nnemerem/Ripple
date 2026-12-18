@@ -150,25 +150,16 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
-          supabase migration list --remote="$SUPABASE_ID" --agent=no 2>&1 | tee migration-before.log
-          python3 - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-
-          text = Path('migration-before.log').read_text(errors='replace')
-          for variable in ('SUPABASE_ACCESS_TOKEN', 'SUPABASE_ID'):
-              value = os.environ.get(variable, '')
-              if value:
-                  text = text.replace(value, '<redacted>')
-          text = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', text)
-          for line in text.splitlines()[-80:]:
-              safe = line[:1500].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print('::notice::Migration history: ' + safe)
-          PY
-
+          status=0
+          supabase migration list --remote="$SUPABASE_ID" --agent=no > migration-before.log 2>&1 || status=$?
+          level=notice
+          if [ "$status" -ne 0 ]; then level=error; fi
+          python3 ops/ci/supabase-cli-report.py migration-before.log "$level" 80
+          exit "$status"
       - name: Inventory remote Data API privileges (read-only)
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -228,56 +219,52 @@ jobs:
           set -euo pipefail
           # Never use --include-all: out-of-order/history drift must be reviewed,
           # not replayed over a possibly already-modified production schema.
-          if supabase db push \
+          status=0
+          supabase db push \
             --dry-run \
             --yes \
             --skip-vault \
             --remote="$SUPABASE_ID" \
-            --agent=no 2>&1 | tee supabase-dry-run.log; then
-            :
-          else
-            status=$?
-            python3 - <<'PY'
-            import os
-            import re
-            from pathlib import Path
-
-            text = Path('supabase-dry-run.log').read_text(errors='replace')
-            for variable in ('SUPABASE_ACCESS_TOKEN', 'SUPABASE_ID', 'SUPABASE_URL', 'SUPABASE_ANON_KEY'):
-                value = os.environ.get(variable, '')
-                if value:
-                    text = text.replace(value, '<redacted>')
-            text = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', text)
-            for line in text.splitlines()[-30:]:
-                safe = line[:1500].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-                print('::error::Supabase dry-run: ' + safe)
-            PY
-            exit "$status"
-          fi
-
+            --agent=no > supabase-dry-run.log 2>&1 || status=$?
+          level=notice
+          if [ "$status" -ne 0 ]; then level=error; fi
+          python3 ops/ci/supabase-cli-report.py supabase-dry-run.log "$level" 30
+          exit "$status"
       - name: Apply the reviewed pending migrations
         if: ${{ inputs.apply_migrations == true }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
           # This step runs only when the person dispatching explicitly enabled
           # apply_migrations. No seeds, roles, vault changes, or raw SQL migrations.
+          status=0
           supabase db push \
             --skip-vault \
             --remote="$SUPABASE_ID" \
             --yes \
-            --agent=no 2>&1 | tee supabase-apply.log
-
+            --agent=no > supabase-apply.log 2>&1 || status=$?
+          level=notice
+          if [ "$status" -ne 0 ]; then level=error; fi
+          python3 ops/ci/supabase-cli-report.py supabase-apply.log "$level" 30
+          exit "$status"
       - name: Verify migration history after the run
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
-          supabase migration list --remote="$SUPABASE_ID" --agent=no 2>&1 | tee migration-after.log
-
+          status=0
+          supabase migration list --remote="$SUPABASE_ID" --agent=no > migration-after.log 2>&1 || status=$?
+          level=notice
+          if [ "$status" -ne 0 ]; then level=error; fi
+          python3 ops/ci/supabase-cli-report.py migration-after.log "$level" 80
+          exit "$status"
       - name: Report Storage bucket status (read-only)
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -289,7 +276,7 @@ jobs:
             --read-only \
             --remote="$SUPABASE_ID" \
             --agent=no \
-            --output csv > storage-status.csv
+            --output csv > storage-status.csv 2> storage-error.log
           python3 - <<'PY'
           import csv
           import os
@@ -360,6 +347,7 @@ jobs:
                   'supabase-apply.log',
                   'migration-after.log',
                   'storage-status.csv',
+                  'storage-error.log',
                   'supabase-smoke.log',
               ):
                   path = Path(filename)
