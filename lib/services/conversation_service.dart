@@ -34,7 +34,10 @@ class ConversationService {
       // Otherwise, create the thread and attach both participants.
       final created = await client
           .from(SparrowConstants.tableConversations)
-          .insert({'created_at': DateTime.now().toIso8601String()})
+          .insert({
+            'created_by': currentUserId,
+            'created_at': DateTime.now().toIso8601String(),
+          })
           .select('id')
           .single();
 

@@ -601,6 +601,7 @@ class SupabaseService {
     try {
       await client.from(SparrowConstants.tableNotifications).insert({
         'user_id': targetUserId,
+        'actor_id': currentUser?.id,
         'type': type,
         'title': title,
         'body': body,
@@ -2221,6 +2222,7 @@ class SupabaseService {
     final created = await client
         .from(SparrowConstants.tableConversations)
         .insert({
+          'created_by': currentUser!.id,
           'created_at': DateTime.now().toIso8601String(),
           'updated_at': DateTime.now().toIso8601String(),
         })
@@ -2401,6 +2403,7 @@ class SupabaseService {
     try {
       final created = await client.from(SparrowConstants.tableConversations).insert({
         'is_group': true,
+        'created_by': currentUserId,
         'group_name': name,
         'group_avatar_url': avatarUrl,
         'group_owner_id': currentUserId,

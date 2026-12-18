@@ -109,7 +109,7 @@ A source-level UI, service, or migration does not by itself satisfy these criter
 Before enabling a database-backed feature in production:
 
 - Confirm migrations are ordered, idempotent where practical, reviewed, deployed and tested against the correct project. Relevant feature migrations include comment replies/likes/pinning, reposts/reactions, privacy/hidden words, message reactions/typing, moderation, follow requests, Close Friends, story reactions/sticker responses, profile reviews, Favorites, pinned Chirps, Reel accessibility descriptions (`20260806000006_reel_accessibility_descriptions.sql`), moderator-only moderation access (`20261215000001_harden_moderation_access.sql`), private-account content visibility (`20261215000002_enforce_private_account_content.sql`), owner-only contact/demographic profile fields (`20261215000003_secure_profile_private_fields.sql`), and the server-ranked For You feed (`20261215000004_for_you_feed_rpc.sql`).
-- Verify profile pin migration `20260101000018_profile_pinned_chirps.sql` and enforce the three-pin limit in the database, not only in UI.
+- Verify profile pin migration `20261218000000_profile_pinned_chirps.sql` and enforce the three-pin limit in the database, not only in UI.
 - Verify collection create/list/add/remove flows and ensure the default saved-post behavior remains intact.
 - Confirm every storage bucket exists with appropriate size/type constraints, ownership/path policies and public-versus-signed URL behavior. Test unauthorized reads and writes.
 - Audit indexes and query plans for feed, search, stories, messages and unread notifications; test pagination under concurrent updates.
