@@ -8,6 +8,17 @@ on:
         required: true
         default: false
         type: boolean
+  workflow_call:
+    inputs:
+      confirm_dispose:
+        description: 'Explicit caller confirmation for the reviewed single-account disposal'
+        required: true
+        type: boolean
+    secrets:
+      SUPABASE_ACCESS_TOKEN:
+        required: true
+      SUPABASE_ID:
+        required: true
 
 permissions:
   contents: read
