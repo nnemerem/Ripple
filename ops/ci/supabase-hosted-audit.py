@@ -207,11 +207,31 @@ def main() -> None:
             or "none"
         )
     )
-    for row in uuid_defaults:
-        lines.append(
-            f"UUID/id default: public.{row['table_name']}.{row['column_name']} "
-            f"{row['data_type']} = {row['default_expression'] or '<none>'}"
-        )
+    def default_names(rows: list[dict[str, str]]) -> str:
+        return ", ".join(f"public.{row['table_name']}.{row['column_name']}" for row in rows) or "none"
+
+    uuid_v4_defaults = [row for row in uuid_defaults if "uuid_generate_v4" in row["default_expression"].lower()]
+    random_uuid_defaults = [
+        row for row in uuid_defaults
+        if "gen_random_uuid" in row["default_expression"].lower()
+        and "uuid_generate_v4" not in row["default_expression"].lower()
+    ]
+    missing_uuid_defaults = [
+        row for row in uuid_defaults
+        if row["data_type"].lower() == "uuid" and not row["default_expression"]
+    ]
+    lines.append(
+        f"UUID defaults using uuid_generate_v4 ({len(uuid_v4_defaults)}): "
+        + default_names(uuid_v4_defaults)
+    )
+    lines.append(
+        f"UUID defaults using gen_random_uuid ({len(random_uuid_defaults)}): "
+        + default_names(random_uuid_defaults)
+    )
+    lines.append(
+        f"UUID id columns without defaults ({len(missing_uuid_defaults)}): "
+        + default_names(missing_uuid_defaults)
+    )
     for role in ("anon", "authenticated", "service_role"):
         granted = {
             row["table_name"]

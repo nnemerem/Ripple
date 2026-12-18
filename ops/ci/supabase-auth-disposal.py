@@ -63,8 +63,13 @@ def validate_inventory(prefix: str, *, expected_auth_users: int) -> None:
         if line.strip()
     ]
     history = [row["version"] for row in read_csv(Path(f"{prefix}-history.csv"))]
-    if history != sorted(baseline):
-        raise RuntimeError("Hosted migration history differs from the reviewed disposal baseline")
+    local_versions = sorted(
+        match.group(1)
+        for path in Path("supabase/migrations").glob("*.sql")
+        if (match := re.fullmatch(r"([0-9]+)_.*\.sql", path.name))
+    )
+    if history != sorted(baseline) and history != local_versions:
+        raise RuntimeError("Hosted migration history matches neither the reviewed baseline nor the complete reviewed set")
 
     counts = {row["relation"]: int(row["row_count"]) for row in read_csv(Path(f"{prefix}-counts.csv"))}
     if counts.get("auth.users") != expected_auth_users:

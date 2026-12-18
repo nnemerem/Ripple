@@ -17,11 +17,13 @@ ALTER TABLE public.saved_posts DROP CONSTRAINT IF EXISTS saved_posts_media_xor;
 ALTER TABLE public.saved_posts DROP CONSTRAINT IF EXISTS saved_posts_user_post_unique;
 ALTER TABLE public.saved_posts DROP CONSTRAINT IF EXISTS saved_posts_user_reel_unique;
 
+-- Use the pg_catalog function explicitly: hosted Supabase also exposes
+-- extensions.uuid_generate_v4(), which is not on this migration role's search_path.
 ALTER TABLE public.saved_posts
-  ADD COLUMN IF NOT EXISTS id UUID DEFAULT uuid_generate_v4();
+  ADD COLUMN IF NOT EXISTS id UUID DEFAULT pg_catalog.gen_random_uuid();
 ALTER TABLE public.saved_posts
-  ALTER COLUMN id SET DEFAULT uuid_generate_v4();
-UPDATE public.saved_posts SET id = uuid_generate_v4() WHERE id IS NULL;
+  ALTER COLUMN id SET DEFAULT pg_catalog.gen_random_uuid();
+UPDATE public.saved_posts SET id = pg_catalog.gen_random_uuid() WHERE id IS NULL;
 
 ALTER TABLE public.saved_posts ALTER COLUMN post_id DROP NOT NULL;
 ALTER TABLE public.saved_posts ALTER COLUMN reel_id DROP NOT NULL;
