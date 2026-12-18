@@ -259,7 +259,7 @@ jobs:
             --baseline ops/ci/reviewed-remote-baseline.txt \
             --reviewed-pending ops/ci/reviewed-pending-migrations.txt \
             --mode review
-      - name: Apply the reviewed pending migrations
+      - name: Gate and back up the reviewed pending migrations
         if: ${{ inputs.apply_migrations == true }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -268,10 +268,9 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
-          # Re-read history and exact counts immediately before mutation. Any
-          # application/Auth/Storage data (except the exact fixed catalog) stops
-          # this data-moving plan for explicit review. The project is retained;
-          # Auth and Storage are not reset or truncated.
+          # Any application/Auth/Storage data (except the exact fixed catalog)
+          # stops this data-moving plan for explicit review. The project is
+          # retained; Auth and Storage are not reset or truncated.
           python3 ops/ci/supabase-hosted-audit.py --prefix preapply
           node --no-warnings --experimental-transform-types \
             ops/ci/supabase-history-hashes.mjs \
@@ -303,7 +302,56 @@ jobs:
             --remote="$SUPABASE_ID" --schema public --yes --agent=no \
             --file supabase-public-before.sql \
             > supabase-backup.log 2>&1
+          test -s supabase-public-before.sql
+          chmod 600 supabase-public-before.sql
           python3 ops/ci/supabase-cli-report.py supabase-backup.log notice 20
+
+      - name: Upload the recovery backup before migration apply
+        if: ${{ inputs.apply_migrations == true }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supabase-public-backup-${{ github.run_id }}
+          path: supabase-public-before.sql
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Apply the reviewed pending migrations after backup verification
+        if: ${{ inputs.apply_migrations == true }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          # The artifact upload above must have succeeded before this step starts.
+          # Re-read history, exact counts, and the plan after that upload; any
+          # drift stops mutation. Only the reviewed db push plan is applied.
+          touch supabase-backup-upload-verified
+          python3 ops/ci/supabase-hosted-audit.py --prefix finalapply
+          node --no-warnings --experimental-transform-types \
+            ops/ci/supabase-history-hashes.mjs \
+            finalapply-history.csv supabase/migrations finalapply-history-hash-report.json
+          status=0
+          supabase db push \
+            --dry-run --yes --skip-vault \
+            --remote="$SUPABASE_ID" --agent=no --output-format json \
+            > finalapply-plan.json 2> finalapply-plan.log || status=$?
+          if [ "$status" -ne 0 ]; then
+            python3 ops/ci/supabase-cli-report.py finalapply-plan.log error 30
+            python3 ops/ci/supabase-cli-report.py finalapply-plan.json error 10
+            exit "$status"
+          fi
+          python3 ops/ci/supabase-plan-gate.py \
+            --plan finalapply-plan.json \
+            --history finalapply-history.csv \
+            --counts finalapply-counts.csv \
+            --storage-counts finalapply-storage-counts.csv \
+            --baseline ops/ci/reviewed-remote-baseline.txt \
+            --reviewed-pending ops/ci/reviewed-pending-migrations.txt \
+            --previous-plan supabase-dry-run.json \
+            --previous-history remote-history.csv \
+            --mode apply
 
           status=0
           supabase db push \
@@ -318,21 +366,12 @@ jobs:
           python3 ops/ci/supabase-cli-report.py supabase-apply.log notice 30
           python3 ops/ci/supabase-plan-gate.py \
             --plan supabase-apply.json \
-            --history preapply-history.csv \
-            --counts preapply-counts.csv \
-            --storage-counts preapply-storage-counts.csv \
+            --history finalapply-history.csv \
+            --counts finalapply-counts.csv \
+            --storage-counts finalapply-storage-counts.csv \
             --baseline ops/ci/reviewed-remote-baseline.txt \
             --reviewed-pending ops/ci/reviewed-pending-migrations.txt \
             --mode apply-result
-
-      - name: Retain the gated pre-apply public backup briefly
-        if: ${{ always() && inputs.apply_migrations == true }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: supabase-public-backup-${{ github.run_id }}
-          path: supabase-public-before.sql
-          if-no-files-found: ignore
-          retention-days: 7
       - name: Verify migration history after the run
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -445,15 +484,22 @@ jobs:
                   '- The inventory queried schema/privilege metadata and exact COUNT(*) values only, never application row contents.\n'
                   '- No seeds, custom roles, vault changes, Edge Functions, or raw SQL migrations were applied.\n'
               )
+              if Path('supabase-backup-upload-verified').exists():
+                  summary.write(
+                      '- The non-empty pre-apply public backup artifact uploaded successfully before the final recheck and mutation.\n'
+                      f'- Backup artifact: `supabase-public-backup-{os.environ["GITHUB_RUN_ID"]}` (seven-day retention).\n'
+                  )
               for filename in (
                   'migration-before.log',
                   'remote-tables-error.log',
                   'remote-grants-error.log',
                   'remote-access-summary.txt',
                   'preapply-access-summary.txt',
+                  'finalapply-access-summary.txt',
                   'after-access-summary.txt',
                   'supabase-dry-run.log',
                   'preapply-plan.log',
+                  'finalapply-plan.log',
                   'supabase-backup.log',
                   'supabase-apply.log',
                   'after-plan.log',
