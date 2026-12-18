@@ -97,6 +97,39 @@ def main() -> None:
         ref,
     )
     run_query(
+        "SELECT e.extname, n.nspname AS schema_name "
+        "FROM pg_catalog.pg_extension e "
+        "JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace "
+        "WHERE e.extname IN ('uuid-ossp', 'pgcrypto') ORDER BY e.extname",
+        f"{prefix}-uuid-extensions",
+        ref,
+    )
+    run_query(
+        "SELECT n.nspname AS schema_name, p.proname AS function_name, "
+        "pg_catalog.pg_get_function_identity_arguments(p.oid) AS arguments "
+        "FROM pg_catalog.pg_proc p "
+        "JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+        "WHERE p.proname IN ('uuid_generate_v4', 'gen_random_uuid') "
+        "ORDER BY schema_name, function_name, arguments",
+        f"{prefix}-uuid-functions",
+        ref,
+    )
+    run_query(
+        "SELECT c.relname AS table_name, a.attname AS column_name, "
+        "pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type, "
+        "COALESCE(pg_catalog.pg_get_expr(d.adbin, d.adrelid), '') AS default_expression "
+        "FROM pg_catalog.pg_class c "
+        "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+        "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid "
+        "LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum "
+        "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') "
+        "AND a.attnum > 0 AND NOT a.attisdropped "
+        "AND (a.attname = 'id' OR COALESCE(pg_catalog.pg_get_expr(d.adbin, d.adrelid), '') "
+        "ILIKE '%uuid_generate_v4%') ORDER BY c.relname, a.attname",
+        f"{prefix}-uuid-defaults",
+        ref,
+    )
+    run_query(
         "SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check "
         "FROM pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname",
         f"{prefix}-policies",
@@ -157,6 +190,28 @@ def main() -> None:
         "Fixed configuration allowance: public.monetization_catalog must contain exactly 22 rows; it is not user content.",
         "Apply-blocking data: " + (", ".join(f"{key}={value}" for key, value in sorted(blocking.items())) if blocking else "none"),
     ]
+    extensions = read_csv(Path(f"{prefix}-uuid-extensions.csv"))
+    uuid_functions = read_csv(Path(f"{prefix}-uuid-functions.csv"))
+    uuid_defaults = read_csv(Path(f"{prefix}-uuid-defaults.csv"))
+    lines.append(
+        "UUID extensions: "
+        + (", ".join(f"{row['schema_name']}.{row['extname']}" for row in extensions) or "none")
+    )
+    lines.append(
+        "UUID functions: "
+        + (
+            ", ".join(
+                f"{row['schema_name']}.{row['function_name']}({row['arguments']})"
+                for row in uuid_functions
+            )
+            or "none"
+        )
+    )
+    for row in uuid_defaults:
+        lines.append(
+            f"UUID/id default: public.{row['table_name']}.{row['column_name']} "
+            f"{row['data_type']} = {row['default_expression'] or '<none>'}"
+        )
     for role in ("anon", "authenticated", "service_role"):
         granted = {
             row["table_name"]
