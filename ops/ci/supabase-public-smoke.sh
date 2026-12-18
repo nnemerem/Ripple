@@ -8,10 +8,55 @@ set -euo pipefail
 : "${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY is required}"
 
 base_url="${SUPABASE_URL%/}"
-key_format=legacy-jwt
-if [[ "$SUPABASE_ANON_KEY" == sb_publishable_* ]]; then
-  key_format=publishable
-fi
+key_format="$(
+python3 - <<'PY'
+import base64
+import json
+import os
+import time
+from urllib.parse import urlsplit
+
+
+def fail(message):
+    raise SystemExit('::error::' + message)
+
+
+key = os.environ['SUPABASE_ANON_KEY'].strip()
+url = os.environ['SUPABASE_URL'].strip()
+if key.startswith('sb_secret_'):
+    fail('SUPABASE_ANON_KEY contains a secret key. Use only the public anon/publishable key.')
+if key.startswith('sb_') and not key.startswith('sb_publishable_'):
+    fail('SUPABASE_ANON_KEY has an unrecognized or privileged Supabase key format.')
+
+if key.startswith('sb_publishable_'):
+    if len(key) == len('sb_publishable_'):
+        fail('SUPABASE_ANON_KEY is an empty publishable key.')
+    print('publishable')
+else:
+    parts = key.split('.')
+    if len(parts) != 3:
+        fail('SUPABASE_ANON_KEY must be a legacy anon JWT or an sb_publishable_ key.')
+    try:
+        payload = parts[1] + '=' * (-len(parts[1]) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        fail('SUPABASE_ANON_KEY is not a valid anon JWT or publishable key.')
+    if not isinstance(claims, dict) or claims.get('role') != 'anon':
+        fail('SUPABASE_ANON_KEY must have the anon role; privileged JWTs are forbidden.')
+    expiry = claims.get('exp')
+    if expiry is not None:
+        try:
+            expired = float(expiry) <= time.time()
+        except (TypeError, ValueError):
+            fail('SUPABASE_ANON_KEY has an invalid JWT expiry claim.')
+        if expired:
+            fail('SUPABASE_ANON_KEY is expired; replace it with the current public key.')
+    project_ref = (urlsplit(url).hostname or '').split('.')[0]
+    if claims.get('ref') not in (None, project_ref):
+        fail('SUPABASE_URL and SUPABASE_ANON_KEY belong to different projects.')
+    print('legacy-jwt')
+PY
+)"
 printf 'Public Supabase key format: %s (value hidden).\n' "$key_format"
 
 # Auth health is public; the apikey header also checks that the gateway accepts
@@ -59,10 +104,12 @@ if [ "$primary_code" != "200" ]; then
   else
     python3 - "$primary_mode" "$primary_code" "$fallback_mode" "$fallback_code" <<'PY'
 import json
+import re
 import sys
 
 primary_mode, primary_code, fallback_mode, fallback_code = sys.argv[1:]
 categories = set()
+codes = set()
 for path in ('/tmp/sparrow-smoke-primary.json', '/tmp/sparrow-smoke-fallback.json'):
     try:
         with open(path) as handle:
@@ -71,6 +118,9 @@ for path in ('/tmp/sparrow-smoke-primary.json', '/tmp/sparrow-smoke-fallback.jso
         continue
     if not isinstance(payload, dict):
         continue
+    code = payload.get('code')
+    if isinstance(code, str) and re.fullmatch(r'[0-9A-Z]{5}', code):
+        codes.add(code)
     # Classify only; never print response text, which could echo request data.
     text = ' '.join(
         str(payload.get(key, ''))
@@ -83,15 +133,29 @@ for path in ('/tmp/sparrow-smoke-primary.json', '/tmp/sparrow-smoke-fallback.jso
     if 'permission' in text or 'row-level' in text or 'rls' in text:
         categories.add('role/RLS authorization')
 
-print(
-    f'Data API header checks failed: {primary_mode}=HTTP {primary_code}, '
-    f'{fallback_mode}=HTTP {fallback_code}.'
+status = (
+    f'Supabase Data API check failed ({primary_mode} HTTP {primary_code}, '
+    f'{fallback_mode} HTTP {fallback_code})'
 )
 if categories:
     print('::notice::Non-secret error categories: ' + ', '.join(sorted(categories)) + '.')
+if codes:
+    print('::notice::Non-secret PostgREST/Postgres codes: ' + ', '.join(sorted(codes)) + '.')
+if '42501' in codes or 'role/RLS authorization' in categories:
+    print(
+        '::error::' + status + '. The public credential reached a permission/RLS response. '
+        'Review explicit table grants and RLS policies; do not substitute a secret key, '
+        'disable RLS, or broaden anonymous access just to make the check pass.'
+    )
+elif '404' in (primary_code, fallback_code):
+    print('::error::' + status + '. Review and apply the pending schema migrations first.')
+else:
+    print(
+        '::error::' + status + '. Verify that SUPABASE_URL and SUPABASE_ANON_KEY '
+        'are the current public pair for the same project; never substitute SUPABASE_SECRET_KEY.'
+    )
+raise SystemExit(1)
 PY
-    echo "::error::Supabase Data API check failed (${primary_mode} HTTP ${primary_code}, ${fallback_mode} HTTP ${fallback_code}). For HTTP 401, verify that SUPABASE_URL and SUPABASE_ANON_KEY are the current public pair for the same project; never substitute SUPABASE_SECRET_KEY. For HTTP 404, review and apply the pending migrations first."
-    exit 1
   fi
 fi
 

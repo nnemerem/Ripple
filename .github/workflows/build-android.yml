@@ -127,7 +127,9 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: bash ops/ci/supabase-public-smoke.sh
+        run: |
+          set -o pipefail
+          bash ops/ci/supabase-public-smoke.sh 2>&1 | tee supabase-smoke.log
 
       - name: Install dependencies
         run: flutter pub get
@@ -184,6 +186,7 @@ jobs:
         with:
           name: sparrow-build-diagnostics
           path: |
+            supabase-smoke.log
             analyze.log
             test.log
             build.log

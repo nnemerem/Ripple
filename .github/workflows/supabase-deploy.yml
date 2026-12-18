@@ -154,6 +154,55 @@ jobs:
           set -euo pipefail
           supabase migration list --remote="$SUPABASE_ID" --agent=no 2>&1 | tee migration-before.log
 
+      - name: Inventory remote Data API privileges (read-only)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+        run: |
+          set -euo pipefail
+          # Metadata only: never select application rows or credential values.
+          supabase db query \
+            "SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY c.relname" \
+            --read-only --remote="$SUPABASE_ID" --agent=no --output csv \
+            > remote-tables.csv 2> remote-tables-error.log
+          supabase db query \
+            "SELECT c.relname AS table_name, CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS grantee, a.privilege_type FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) AS a WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY c.relname, grantee, a.privilege_type" \
+            --read-only --remote="$SUPABASE_ID" --agent=no --output csv \
+            > remote-grants.csv 2> remote-grants-error.log
+          python3 - <<'PY'
+          import csv
+          import os
+          from pathlib import Path
+
+          def rows(path):
+              with open(path, newline='') as handle:
+                  return list(csv.DictReader(handle))
+
+          tables = rows('remote-tables.csv')
+          grants = rows('remote-grants.csv')
+          names = sorted(row['table_name'] for row in tables)
+          rls_enabled = sum(row['rls_enabled'].strip().lower() == 'true' for row in tables)
+          lines = [
+              f'Hosted public tables: {len(names)}; RLS enabled: {rls_enabled}/{len(names)}.',
+              'Tables: ' + (', '.join(names) if names else 'none'),
+          ]
+          for role in ('anon', 'authenticated', 'service_role'):
+              granted = {
+                  row['table_name'] for row in grants
+                  if row['grantee'] == role and row['privilege_type'] == 'SELECT'
+              }
+              missing = sorted(set(names) - granted)
+              lines.append(f'{role} SELECT missing ({len(missing)}): ' + (', '.join(missing) if missing else 'none'))
+          disabled = sorted(row['table_name'] for row in tables if row['rls_enabled'].strip().lower() != 'true')
+          lines.append('Tables without RLS: ' + (', '.join(disabled) if disabled else 'none'))
+          report = '\n'.join(lines) + '\n'
+          Path('remote-access-summary.txt').write_text(report)
+          for line in lines:
+              print('::notice::' + line)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('\n### Read-only hosted Data API inventory\n\n```text\n' + report + '```\n')
+          PY
+
       - name: Dry-run pending migrations
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -236,19 +285,59 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: bash ops/ci/supabase-public-smoke.sh
+        run: |
+          set -o pipefail
+          bash ops/ci/supabase-public-smoke.sh 2>&1 | tee supabase-smoke.log
 
       - name: Summarize migration result
         if: ${{ always() }}
         env:
           APPLY_MIGRATIONS: ${{ inputs.apply_migrations }}
           JOB_STATUS: ${{ job.status }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          {
-            echo '## Supabase migration result'
-            echo "- Job status: **$JOB_STATUS**."
-            echo "- Requested mode: **$APPLY_MIGRATIONS** (`true` means apply; `false` means dry-run only)."
-            echo '- Target project and all credential values are intentionally hidden.'
-            echo '- Migration history and any history-drift error are in the step logs.'
-            echo '- No seeds, custom roles, vault changes, Edge Functions, or raw SQL migrations were applied.'
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          summary_path = Path(os.environ['GITHUB_STEP_SUMMARY'])
+          with summary_path.open('a') as summary:
+              summary.write(
+                  '\n## Supabase migration result\n'
+                  f'- Job status: **{os.environ["JOB_STATUS"]}**.\n'
+                  f'- Requested mode: **{os.environ["APPLY_MIGRATIONS"]}** '
+                  '(`true` means apply; `false` means dry-run only).\n'
+                  '- Target project and all credential values are intentionally hidden.\n'
+                  '- The inventory queried schema/privilege metadata only, never application rows.\n'
+                  '- No seeds, custom roles, vault changes, Edge Functions, or raw SQL migrations were applied.\n'
+              )
+              for filename in (
+                  'migration-before.log',
+                  'remote-tables-error.log',
+                  'remote-grants-error.log',
+                  'remote-access-summary.txt',
+                  'supabase-dry-run.log',
+                  'supabase-apply.log',
+                  'migration-after.log',
+                  'storage-status.csv',
+                  'supabase-smoke.log',
+              ):
+                  path = Path(filename)
+                  if not path.exists() or path.stat().st_size == 0:
+                      continue
+                  text = path.read_text(errors='replace')
+                  for variable in (
+                      'SUPABASE_ACCESS_TOKEN',
+                      'SUPABASE_ID',
+                      'SUPABASE_URL',
+                      'SUPABASE_ANON_KEY',
+                  ):
+                      value = os.environ.get(variable, '')
+                      if value:
+                          text = text.replace(value, '<redacted>')
+                  excerpt = text[-12000:]
+                  summary.write(f'\n### `{filename}` (sanitized excerpt)\n\n```text\n{excerpt}\n```\n')
+          PY
