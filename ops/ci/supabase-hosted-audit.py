@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 from pathlib import Path
 import re
@@ -44,10 +45,81 @@ def run_query(sql: str, stem: str, ref: str) -> None:
         raise SystemExit(result.returncode)
 
 
+def production_gate_status(args: argparse.Namespace, names: list[str], tables: list[dict[str, str]], grants: list[dict[str, str]], history: list[dict[str, str]]) -> list[str]:
+    """Return a concise hosted grant-gate result, or reject completed-state drift."""
+    if not args.production_grants:
+        return []
+    local_versions = sorted(
+        match.group(1)
+        for path in args.migrations_dir.glob("*.sql")
+        if (match := re.fullmatch(r"([0-9]+)_.*\.sql", path.name))
+    )
+    remote_versions = [row["version"] for row in history]
+    if remote_versions != local_versions:
+        return [
+            f"Production RLS/SELECT gate deferred: hosted history {len(remote_versions)} "
+            f"does not equal the complete local set {len(local_versions)}."
+        ]
+
+    try:
+        expected = json.loads(args.production_grants.read_text())
+        expected_tables = expected["tables"]
+        expected_rls = set(expected["rls_enabled"])
+        expected_select = expected["select"]
+        roles = ("PUBLIC", "anon", "authenticated", "service_role")
+        if (
+            not isinstance(expected_tables, list)
+            or any(not isinstance(name, str) for name in expected_tables)
+            or len(expected_tables) != len(set(expected_tables))
+            or expected_rls != set(expected_tables)
+            or not isinstance(expected_select, dict)
+            or any(
+                not isinstance(expected_select.get(role), list)
+                or any(not isinstance(name, str) for name in expected_select[role])
+                for role in roles
+            )
+        ):
+            raise ValueError("invalid reviewed table/RLS/SELECT structure")
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+        raise SystemExit(f"::error::Reviewed production grant file is invalid: {error}")
+
+    problems = []
+    actual_tables = set(names)
+    reviewed_tables = set(expected_tables)
+    if actual_tables != reviewed_tables:
+        problems.append(
+            f"tables missing={sorted(reviewed_tables - actual_tables)} "
+            f"unexpected={sorted(actual_tables - reviewed_tables)}"
+        )
+    actual_rls = {
+        row["table_name"] for row in tables if row["rls_enabled"].strip().lower() == "true"
+    }
+    if actual_rls != reviewed_tables:
+        problems.append(f"RLS missing={sorted(reviewed_tables - actual_rls)}")
+    for role in roles:
+        reviewed = set(expected_select[role])
+        actual = {
+            row["table_name"]
+            for row in grants
+            if row["grantee"] == role and row["privilege_type"] == "SELECT"
+        }
+        if actual != reviewed:
+            problems.append(
+                f"{role} SELECT missing={sorted(reviewed - actual)} "
+                f"unexpected={sorted(actual - reviewed)}"
+            )
+    if problems:
+        raise SystemExit("::error::Production RLS/SELECT gate rejected hosted state: " + "; ".join(problems))
+    counts = ", ".join(f"{role}={len(expected_select[role])}" for role in roles)
+    return [f"Production RLS/SELECT gate passed: tables={len(reviewed_tables)}, RLS={len(actual_rls)}, {counts}."]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--prefix", default="remote")
     parser.add_argument("--project-ref", default=os.environ.get("SUPABASE_ID", ""))
+    parser.add_argument("--production-grants", type=Path)
+    parser.add_argument("--migrations-dir", type=Path, default=Path("supabase/migrations"))
     args = parser.parse_args()
     ref = args.project_ref.strip()
     if not re.fullmatch(r"[a-z]{20}", ref):
@@ -182,7 +254,8 @@ def main() -> None:
     grants = read_csv(Path(f"{prefix}-grants.csv"))
     history = read_csv(Path(f"{prefix}-history.csv"))
     rls_enabled = sum(row["rls_enabled"].strip().lower() == "true" for row in tables)
-    lines = [
+    production_status = production_gate_status(args, names, tables, grants, history)
+    lines = production_status + [
         f"Hosted public tables: {len(names)}; RLS enabled: {rls_enabled}/{len(names)}.",
         f"Hosted migration history rows: {len(history)}.",
         f"Auth users: {counts['auth.users']}; Storage buckets: {bucket_count}; Storage objects: {object_count}.",

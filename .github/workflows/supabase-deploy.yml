@@ -394,7 +394,8 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
-          python3 ops/ci/supabase-hosted-audit.py --prefix after
+          python3 ops/ci/supabase-hosted-audit.py --prefix after \
+            --production-grants ops/ci/reviewed-production-select-grants.json
           node --no-warnings --experimental-transform-types \
             ops/ci/supabase-history-hashes.mjs \
             after-history.csv supabase/migrations after-history-hash-report.json

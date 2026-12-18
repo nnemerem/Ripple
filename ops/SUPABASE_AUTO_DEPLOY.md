@@ -39,7 +39,9 @@ risk. No secret values are printed by the workflow validation steps.
    pending SQL in `supabase/migrations/`.
 2. On GitHub open **Actions → Build Android → Run workflow**.
 3. Select the branch containing these workflow files. Leave
-   **`apply_migrations` off (`false`)** for the first run.
+   **`apply_migrations` off (`false`)** and **`dispose_auth_account` off
+   (`false`)** for an ordinary review/build run. The disposal input is a separate,
+   explicit single-account operation, not part of migration apply.
 4. Select **Run workflow**. This performs a migration-history read and
    `supabase db push --dry-run`; it does not apply schema migrations. It then
    checks Storage bucket status, Auth/Data API connectivity, analyzes and tests
@@ -49,26 +51,37 @@ risk. No secret values are printed by the workflow validation steps.
    repeatedly applying migrations.
 
 For a brand-new project whose schema is absent, the Data API smoke check can fail
-after the dry run because the tables do not exist yet. That is expected; review
-the listed migrations and use the apply run below.
+after the dry run because the tables do not exist yet. The retained-project
+history/allowlist gates will also reject an unrelated empty history; do not bypass
+them. A different project needs its own reviewed baseline and explicit approval.
 
 ## Apply migrations and build
 
 Only after reviewing the dry run and confirming that the configured project is
 the intended Sparrow target:
 
-1. Open **Actions → Build Android → Run workflow** again.
-2. Enable **`apply_migrations` (`true`)** and run it.
-3. The workflow still performs the dry run first, then runs
-   `supabase db push --skip-vault --remote="$SUPABASE_ID" --yes`, reads migration
-   history again, and performs the public Auth/Data API checks before building.
+1. Review the exact pending files and obtain separate approval for that mutation.
+   Open **Actions → Build Android → Run workflow** again.
+2. Keep **`dispose_auth_account` off (`false`)**, enable **`apply_migrations`
+   (`true`)**, and run it. Account disposal and migration apply are independent
+   authorizations; one never implies the other.
+3. The workflow re-reads history/statement hashes and exact table counts, compares
+   the structured dry-run with the reviewed allowlist, and stops on any data or
+   history drift. It then creates a non-empty public-schema/data backup and must
+   upload that artifact successfully **before** the apply step can start.
+4. After the upload, it repeats the history/count/plan gate. Only then does it run
+   `supabase db push --skip-vault --remote="$SUPABASE_ID" --yes`. It reads history
+   again, re-audits RLS/grants, and performs the public Auth/Data API checks before
+   building. A completed hosted history also activates the exact reviewed
+   table/RLS/SELECT matrix in `ops/ci/reviewed-production-select-grants.json`.
 
 Automatic pushes and pull requests **never** apply migrations. Pushes to `main`
 and `arena/*`, plus same-repository pull requests, can still produce an APK after
 public-configuration and connection checks. Fork pull requests run source checks
 with placeholder public configuration but cannot access repository secrets and
-do not produce an APK. The separate **Actions → Supabase Migrations** workflow
-offers the same dry-run/apply choice without an APK build.
+do not produce an APK. When `.github/workflows/supabase-deploy.yml` is present
+on the default branch, its separate **Actions → Supabase Migrations** manual
+workflow offers the same dry-run/apply choice without an APK build.
 
 Even a dry run connects to the selected project and can initialize the CLI's
 temporary database login role. “Dry run” means no schema migrations are applied;
@@ -91,6 +104,14 @@ it is not an offline or completely side-effect-free operation.
 - Auth provider settings, email confirmation, redirect URLs, and other dashboard
   configuration are not reset by `db push`. Test registration/sign-in may still
   require those project settings to be configured separately.
+
+The reviewed state files are explicit audit evidence, not suggestions to replay
+SQL. `reviewed-initial-*` preserves the original 19-version/nine-file plan;
+`reviewed-partial-*` preserves the audited 25-version/three-file recovery plan.
+After the successful hosted repair, `reviewed-remote-baseline.txt` contains all
+28 applied versions and `reviewed-pending-migrations.txt` is empty. A future
+migration requires a newly reviewed baseline/pending allowlist and separate apply
+approval. Do not edit a migration whose hosted statement hash is already present.
 
 ## Storage and privacy are not silently “fixed”
 
@@ -122,6 +143,110 @@ separate test installation and preserve any data you need before uninstalling.
 The artifact is retained for 30 days. Failure diagnostics are retained for 14
 days when available.
 
+## Hosted repair record — 2026-12-18
+
+The retained Sparrow project was repaired without reset or recreation:
+
+| Run | Result and significance |
+| --- | --- |
+| [50244136853](https://github.com/nnemerem/Sparrow/actions/runs/50244136853) | **Success.** Disposed exactly one reviewed Auth account after backup upload and exact-ID/inventory rechecks. Verified zero Auth users, identities, sessions, and refresh tokens. Migration and APK jobs were skipped. |
+| [50245739843](https://github.com/nnemerem/Sparrow/actions/runs/50245739843) | **Stopped on a real apply error.** Six of the original nine migrations committed before `20261218000001` failed because unqualified `uuid_generate_v4()` was not on the migration role's search path. The backup uploaded before mutation. Read-only audits established exactly 25 history rows and three pending files; no history repair was performed. |
+| [50247385078](https://github.com/nnemerem/Sparrow/actions/runs/50247385078) | **Success.** Applied only the revised three-file recovery plan after fresh gates and another pre-apply backup upload. Hosted history reached 28/28; public Auth/Data API smoke, Flutter pub get, analysis, tests, release APK build, and artifact upload all passed. |
+
+The UUID correction was limited to the still-pending saved-media migration:
+`pg_catalog.gen_random_uuid()` is now explicit. Hosted metadata showed
+`extensions.uuid_generate_v4()` and `pg_catalog.gen_random_uuid()`; the six
+already-committed migration files were not edited. Fresh 28-version, original
+19→28, hosted-like 25→28, production RLS/Data API, and restricted-search-path
+insert tests passed locally.
+
+Immediately after run `50247385078`, the hosted inventory was:
+
+- 28 migration-history rows and no pending reviewed migration;
+- 46 public tables, with RLS enabled on 46/46;
+- every public application table empty except `public.monetization_catalog=22`;
+- `auth.users=0`, Storage buckets=0, and Storage objects=0;
+- no `avatars`, `posts`, `reels`, or `stories` Storage bucket.
+
+The current completed-state re-audit additionally compares the exact reviewed
+table set, RLS state, and `PUBLIC`/`anon`/`authenticated`/`service_role` SELECT
+matrix in `ops/ci/reviewed-production-select-grants.json`. The reviewed local
+matrix is 46 tables/46 RLS, with SELECT counts PUBLIC=0, anon=21,
+authenticated=44, and service_role=46. Future tables or grant changes require
+explicit review rather than silently broadening this allowlist.
+
+The automatic push run
+[50247385966](https://github.com/nnemerem/Sparrow/actions/runs/50247385966)
+failed its public smoke at 07:21 before the authorized manual apply had run.
+Its 401/`42501` was therefore a pre-apply result, not a regression from the
+later successful run at the same commit.
+
+### Hosted artifacts and verification limits
+
+- `supabase-account-disposal-backup-50244136853` (artifact `17202179457`),
+  expires **2026-12-19 06:59:29 UTC**. It contains sensitive Auth data, a public
+  backup, and the exact disposal target. Download it securely before expiry if
+  account recovery may be needed.
+- `supabase-public-backup-50245739843` (artifact `17203676971`), expires
+  **2026-12-25 07:12:08 UTC**: public schema/data before the initial apply.
+- `supabase-public-backup-50247385078` (artifact `17204881599`), expires
+  **2026-12-25 07:23:02 UTC**: public schema/data at the audited 25-version
+  state before the final three migrations.
+- `sparrow-test-apk` (artifact `17204873788`), 33,005,712 bytes, expires
+  **2027-01-17 07:29:48 UTC**. GitHub reports artifact-ZIP digest
+  `sha256:a5b38a26c346855058538d8282c6144d6916122f589b12d35d1bfd5d2b5c43c4`.
+  This is not a substitute for checking the inner APK against `SHA256SUMS`.
+
+The sandbox's raw-log and Azure artifact downloads repeatedly failed with EOF.
+Consequently, hosted step results, artifact metadata, and GitHub-reported
+digests were verified, but backup contents and APK bytes could not be
+independently downloaded and inspected here. **No APK installation, emulator,
+or physical-device test is claimed.** Local Flutter/Dart execution also remained
+unavailable; the successful analyzer/test/build evidence is from the hosted
+Flutter 3.50.3 job.
+
+## Single Auth account disposal and recovery
+
+`dispose_auth_account=true` in a manual **Build Android** dispatch is a separate
+mutation and must be accompanied by `apply_migrations=false`. The reusable
+workflow refuses to run unless all of these conditions hold:
+
+1. Hosted history/statement hashes match the current reviewed baseline or the
+   complete local migration set.
+2. Exactly one Auth user exists; every public application table is empty except
+   the exact 22-row fixed catalog; Storage buckets and objects are both zero.
+3. Auth and public recovery dumps are non-empty and their artifact upload has
+   succeeded. The exact UUID and inventory are then read again; any drift stops
+   the run.
+4. A guarded transaction through the CLI database role deletes only that UUID
+   and verifies Auth users, identities, sessions, and refresh tokens are empty.
+   This is not a Studio/Management API endpoint and does not require a
+   service-role key in Flutter or Actions.
+
+The hosted account has already been disposed, so the current zero-user state
+will intentionally fail the exactly-one-user guard. This workflow is **not** a
+project reset, public-data truncation, Storage deletion, or migration-apply
+switch.
+
+### Recovery procedure (not execution-tested)
+
+1. Download the required artifact from its hosted run before the listed expiry;
+   verify the actual retention date in GitHub. Store it encrypted/access-controlled,
+   never in Git or Flutter, and delete it securely when recovery is no longer needed.
+2. Preserve the current project and take a fresh backup before any restore work.
+   Inspect the dump and `disposal-target.json` in an isolated staging project; do
+   not blindly execute a data-only Auth dump against the retained production project.
+3. Recreate identity/access through Supabase's supported server-side Admin API or a
+   reviewed staging restore, then verify provider settings, identities, sessions,
+   and application ownership. A service-role key, if used, must remain server-side
+   and is not currently wired into these workflows.
+4. Review and separately authorize any public-schema/data restore. Test sign-in,
+   refresh, RLS ownership, and Storage behavior before considering recovery complete.
+
+Hard deletion prevents the deleted account from refreshing sessions, but
+already-issued stateless access JWTs cannot be retroactively invalidated and may
+remain usable until their `exp`. No restore or JWT-revocation test has been run.
+
 ## Retired BookNest automation
 
 The legacy Android probes/releases, library import/CDN jobs, desktop auto-release,
@@ -130,5 +255,6 @@ templates were removed from the active workflow set. They targeted another proje
 mutate remote data. `supabase/config.toml` now names `sparrow`, and the current
 Flutter app has no call sites for the legacy `booknest-api` Edge Function.
 
-These workflows are source-reviewed configuration, not evidence that a hosted
-run, production migration, APK build, or device test has already succeeded.
+Those retired templates have no hosted success claim. The current Sparrow
+hosted evidence and its limits are recorded above; none of it validates the old
+BookNest project, credentials, or signing assets.
