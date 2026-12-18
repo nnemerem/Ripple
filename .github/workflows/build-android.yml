@@ -71,6 +71,7 @@ jobs:
           import json
           import os
           import re
+          import time
           from urllib.parse import urlsplit
 
           def fail(message):
@@ -105,6 +106,14 @@ jobs:
                   fail('SUPABASE_ANON_KEY is not a valid anon JWT or publishable key.')
               if not isinstance(claims, dict) or claims.get('role') != 'anon':
                   fail('Refusing to embed a privileged or unrecognized Supabase JWT in the APK.')
+              expiry = claims.get('exp')
+              if expiry is not None:
+                  try:
+                      expired = float(expiry) <= time.time()
+                  except (TypeError, ValueError):
+                      fail('SUPABASE_ANON_KEY has an invalid JWT expiry claim.')
+                  if expired:
+                      fail('SUPABASE_ANON_KEY is expired; replace it with the current public anon/publishable key.')
               url_ref = (parsed.hostname or '').split('.')[0]
               if claims.get('ref') not in (None, url_ref):
                   fail('SUPABASE_URL and SUPABASE_ANON_KEY belong to different projects.')
@@ -118,33 +127,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: |
-          set -euo pipefail
-          base_url="${SUPABASE_URL%/}"
-          curl --fail --silent --show-error \
-            --connect-timeout 10 --max-time 30 \
-            --output /dev/null \
-            -H "apikey: $SUPABASE_ANON_KEY" \
-            "$base_url/auth/v1/health"
-          http_code=$(curl --silent --show-error \
-            --connect-timeout 10 --max-time 30 \
-            --output /tmp/sparrow-build-smoke.json \
-            --write-out '%{http_code}' \
-            "$base_url/rest/v1/profiles?select=id&limit=1" \
-            -H "apikey: $SUPABASE_ANON_KEY" \
-            -H "Authorization: Bearer $SUPABASE_ANON_KEY")
-          if [ "$http_code" != "200" ]; then
-            echo "::error::The public Supabase URL/key failed the Data API check (HTTP $http_code). Verify that both secrets belong to the same migrated Sparrow project."
-            exit 1
-          fi
-          python3 - <<'PY'
-          import json
-          with open('/tmp/sparrow-build-smoke.json') as handle:
-              payload = json.load(handle)
-          if not isinstance(payload, list):
-              raise SystemExit('::error::Unexpected Data API smoke-check response.')
-          print('Public Auth and Data API connectivity passed; response data was not printed.')
-          PY
+        run: bash ops/ci/supabase-public-smoke.sh
 
       - name: Install dependencies
         run: flutter pub get
