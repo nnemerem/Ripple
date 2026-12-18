@@ -44,9 +44,11 @@ def main() -> None:
     lines = text.splitlines()[-args.max_lines :]
     if not lines:
         lines = ["Command produced no output."]
-    for line in lines:
-        safe = line[:1500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-        print(f"::{args.level}::{args.log.name}: {safe}")
+    # GitHub can retain only a few annotations per step. Emit one bounded
+    # annotation with escaped newlines so earlier history rows are not lost.
+    excerpt = "\n".join(line[:1500] for line in lines)[-12000:]
+    safe = excerpt.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::{args.level}::{args.log.name}: {safe}")
 
 
 if __name__ == "__main__":
