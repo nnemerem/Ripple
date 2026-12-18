@@ -22,6 +22,7 @@ import 'package:sparrow/core/utils/relation_count.dart';
 import 'package:sparrow/core/utils/user_like_filter.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/presentation/components/animated_emoji_picker.dart';
+import 'package:sparrow/presentation/screens/moderation/report_screen.dart';
 
 class ReelDetailScreen extends StatefulWidget {
   final String reelId;
@@ -206,6 +207,31 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
     for (final c in _replyControllers.values) c.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _exitReelDetail() {
+    if (!mounted) return;
+    if (Navigator.of(context).canPop()) {
+      context.pop();
+    } else {
+      context.go(SparrowConstants.routeReels);
+    }
+  }
+
+  Future<void> _openReport() async {
+    final wasPlaying = _isPlaying && _controller.value.isInitialized;
+    if (wasPlaying) await _controller.pause();
+    if (!mounted) return;
+
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReportScreen(
+          targetType: 'reel',
+          targetId: widget.reelId,
+        ),
+      ),
+    );
+    if (mounted && wasPlaying && _isPlaying) await _controller.play();
   }
 
   Future<void> _loadReel() async {
@@ -731,7 +757,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
             'user_id': userId,
             'reel_id': widget.reelId,
             'created_at': DateTime.now().toIso8601String(),
-          });
+          }, onConflict: 'user_id,reel_id');
         }
         if (mounted) {
           setState(() => _isSaved = !_isSaved);
@@ -921,7 +947,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
                           height: 26,
                           colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
                         ),
-                        onPressed: () => context.pop(),
+                        onPressed: _exitReelDetail,
                       ),
                       IconButton(
                         icon: SvgPicture.asset(
@@ -1019,7 +1045,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
                   GestureDetector(
                     onTap: () {
                       if (profile?['username'] != null) {
-                        context.go('/user/${profile!['username']}');
+                        context.push('/user/${profile!['username']}');
                       }
                     },
                     child: Row(
@@ -1136,12 +1162,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
                 title: const Text('Report'),
                 onTap: () {
                   Navigator.of(context).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Thanks — our team reviews reports'),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
+                  _openReport();
                 },
               ),
               ListTile(
@@ -1385,7 +1406,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Reel deleted'), behavior: SnackBarBehavior.floating),
           );
-          context.pop();
+          _exitReelDetail();
         }
       } catch (e) {
         if (mounted) {
@@ -1584,7 +1605,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
               GestureDetector(
                 onTap: () {
                   if (profile?['username'] != null) {
-                    context.go('/user/${profile!['username']}');
+                    context.push('/user/${profile!['username']}');
                   }
                 },
                 child: CircleAvatar(
@@ -1611,7 +1632,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
                         GestureDetector(
                           onTap: () {
                             if (profile?['username'] != null) {
-                              context.go('/user/${profile!['username']}');
+                              context.push('/user/${profile!['username']}');
                             }
                           },
                           child: Text(
@@ -1930,7 +1951,7 @@ class _ReelDetailScreenState extends State<ReelDetailScreen> {
           fontWeight: FontWeight.w600,
         ) ?? const TextStyle(color: SparrowColors.primary, fontWeight: FontWeight.w600),
         recognizer: TapGestureRecognizer()
-          ..onTap = () => context.go('/user/$username'),
+          ..onTap = () => context.push('/user/$username'),
       ));
       lastIndex = match.end;
     }

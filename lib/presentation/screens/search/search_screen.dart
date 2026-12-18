@@ -566,7 +566,7 @@ class _SearchScreenState extends State<SearchScreen> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           GestureDetector(
-            onTap: () => context.go('/user/$username'),
+            onTap: () => context.push('/user/$username'),
             child: Column(
               children: [
                 CircleAvatar(
@@ -649,7 +649,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
     return GestureDetector(
       onTap: chirpId != null
-          ? () => context.go('${SparrowConstants.routeFeed}/chirp/$chirpId')
+          ? () => context.push('${SparrowConstants.routeFeed}/chirp/$chirpId')
           : null,
       child: Container(
         width: 150,
@@ -1013,7 +1013,7 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
         ),
       ),
-      onTap: () => context.go('/user/${user['username']}'),
+      onTap: () => context.push('/user/${user['username']}'),
     );
   }
 
@@ -1027,7 +1027,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final chirpId = chirp['id'] as String?;
     return GestureDetector(
       onTap: chirpId != null
-          ? () => context.go('${SparrowConstants.routeFeed}/chirp/$chirpId')
+          ? () => context.push('${SparrowConstants.routeFeed}/chirp/$chirpId')
           : null,
       child: CachedNetworkImage(
         imageUrl: mediaUrl,
@@ -1054,7 +1054,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
     return GestureDetector(
       onTap: reelId != null
-          ? () => context.go('${SparrowConstants.routeReels}/reel/$reelId')
+          ? () => context.push('${SparrowConstants.routeReels}/reel/$reelId')
           : null,
       child: Stack(
         fit: StackFit.expand,

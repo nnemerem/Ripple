@@ -1,8 +1,8 @@
-alter table public.chirps
+alter table public.posts
   add column if not exists pinned_at timestamptz;
 
-create index if not exists chirps_profile_pinned_idx
-  on public.chirps (user_id, pinned_at desc)
+create index if not exists posts_profile_pinned_idx
+  on public.posts (user_id, pinned_at desc)
   where pinned_at is not null;
 
 create or replace function public.enforce_profile_chirp_pin_limit()
@@ -26,7 +26,7 @@ begin
 
   perform 1 from public.profiles where id = new.user_id for update;
   select count(*) into v_pinned_count
-  from public.chirps
+  from public.posts
   where user_id = new.user_id
     and pinned_at is not null
     and id <> new.id;
@@ -38,11 +38,12 @@ begin
 end;
 $$;
 
-drop trigger if exists enforce_profile_chirp_pin_limit on public.chirps;
+drop trigger if exists enforce_profile_chirp_pin_limit on public.posts;
 create trigger enforce_profile_chirp_pin_limit
-  before insert or update of pinned_at on public.chirps
+  before insert or update of pinned_at on public.posts
   for each row execute function public.enforce_profile_chirp_pin_limit();
 revoke all on function public.enforce_profile_chirp_pin_limit() from public;
+grant execute on function public.enforce_profile_chirp_pin_limit() to authenticated, service_role;
 
 create or replace function public.set_profile_chirp_pin(
   p_chirp_id uuid,
@@ -66,7 +67,7 @@ begin
   perform 1 from public.profiles where id = auth.uid() for update;
 
   select user_id into v_owner_id
-  from public.chirps
+  from public.posts
   where id = p_chirp_id;
 
   if v_owner_id is distinct from auth.uid() then
@@ -75,7 +76,7 @@ begin
 
   if p_is_pinned then
     select count(*) into v_pinned_count
-    from public.chirps
+    from public.posts
     where user_id = auth.uid()
       and pinned_at is not null
       and id <> p_chirp_id;
@@ -88,7 +89,7 @@ begin
     v_pinned_at := null;
   end if;
 
-  update public.chirps
+  update public.posts
   set pinned_at = v_pinned_at
   where id = p_chirp_id and user_id = auth.uid();
 

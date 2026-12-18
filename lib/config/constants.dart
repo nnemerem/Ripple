@@ -126,15 +126,15 @@ class SparrowConstants {
   static const int maxPageSize = 50;
 
   // UI constants
-  static const double storyRingSize = 72;
-  static const double storyRingStrokeWidth = 3;
+  static const double storyRingSize = 68;
+  static const double storyRingStrokeWidth = 2;
   static const double avatarSizeSmall = 32;
-  static const double avatarSizeMedium = 40;
+  static const double avatarSizeMedium = 32;
   static const double avatarSizeLarge = 80;
   static const double avatarSizeXLarge = 120;
-  static const double bottomNavHeight = 92;
-  static const double topNavHeight = 56;
-  static const double maxContentWidth = 614;
+  static const double bottomNavHeight = 52;
+  static const double topNavHeight = 52;
+  static const double maxContentWidth = 470;
   static const double borderRadiusSmall = 8;
   static const double borderRadiusMedium = 12;
   static const double borderRadiusLarge = 16;

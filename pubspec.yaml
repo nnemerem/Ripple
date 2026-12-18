@@ -56,4 +56,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/
+    - assets/emotes/
     - assets/microsoft_emoji/

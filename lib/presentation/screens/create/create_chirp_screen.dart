@@ -408,8 +408,6 @@ class _CreateChirpScreenState extends State<CreateChirpScreen> {
         'created_at': DateTime.now().toIso8601String(),
       });
 
-      // Update user posts count
-      await SupabaseService().client.rpc('increment_posts_count', params: {'user_id': currentUserId});
       final publishedDraftId = _activeDraftId;
       if (publishedDraftId != null) {
         await ChirpDraftService.instance.deleteDraft(publishedDraftId);

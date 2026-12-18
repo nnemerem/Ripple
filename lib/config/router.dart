@@ -102,16 +102,36 @@ final GoRouter appRouter = GoRouter(
                 ),
               ],
             ),
+            GoRoute(
+              path: SparrowConstants.routeNotifications,
+              name: 'notifications',
+              builder: (context, state) => const NotificationsScreen(),
+            ),
+            GoRoute(
+              path: SparrowConstants.routeUserProfile,
+              name: 'public-user-profile',
+              builder: (context, state) => UserProfileScreen(
+                username: state.pathParameters['username']!,
+              ),
+            ),
           ],
         ),
 
-        // Explore branch
+        // Explore branch. Search stays in the shell so the bottom navigation
+        // remains visible, matching the main social navigation behavior.
         StatefulShellBranch(
           routes: [
             GoRoute(
               path: SparrowConstants.routeExplore,
               name: 'explore',
               builder: (context, state) => const ExploreScreen(),
+            ),
+            GoRoute(
+              path: SparrowConstants.routeSearch,
+              name: 'search',
+              builder: (context, state) => SearchScreen(
+                initialQuery: state.uri.queryParameters['q'] ?? '',
+              ),
             ),
           ],
         ),
@@ -276,7 +296,7 @@ final GoRouter appRouter = GoRouter(
                 ),
                 GoRoute(
                   path: 'report/:targetType/:targetId',
-                  name: 'report',
+                  name: 'profile-report',
                   builder: (context, state) => ReportScreen(
                     targetType: state.pathParameters['targetType']!,
                     targetId: state.pathParameters['targetId']!,
@@ -318,22 +338,6 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const CreateStoryScreen(),
     ),
 
-    // Search route
-    GoRoute(
-      path: SparrowConstants.routeSearch,
-      name: 'search',
-      builder: (context, state) => SearchScreen(
-        initialQuery: state.uri.queryParameters['q'] ?? '',
-      ),
-    ),
-
-    // Notifications route
-    GoRoute(
-      path: SparrowConstants.routeNotifications,
-      name: 'notifications',
-      builder: (context, state) => const NotificationsScreen(),
-    ),
-
     // Report route (top-level, accessible from anywhere)
     GoRoute(
       path: SparrowConstants.routeReport,
@@ -351,14 +355,6 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const ModerationQueueScreen(),
     ),
 
-    // Public user profile (accessible from anywhere)
-    GoRoute(
-      path: SparrowConstants.routeUserProfile,
-      name: 'public-user-profile',
-      builder: (context, state) => UserProfileScreen(
-        username: state.pathParameters['username']!,
-      ),
-    ),
   ],
 );
 
@@ -367,79 +363,49 @@ String? _redirect(BuildContext context, GoRouterState state) {
   if (deepLinkRoute != null) return deepLinkRoute;
 
   final session = Supabase.instance.client.auth.currentSession;
-  final isLoggedIn = session != null;
+  final isLoggedIn = session != null && !session.user.isAnonymous;
   final isGuest = GuestMode.isGuestMode;
-  final location = state.uri.toString();
+  final path = state.uri.path;
 
-  // Routes that guests CAN access (view-only)
-  final guestAllowedRoutes = [
+  bool isWithin(String root) => path == root || path.startsWith('$root/');
+  bool isExact(String route) => path == route;
+
+  // Public profile paths contain a real username, not the router's :username
+  // placeholder. Both the top-level and nested profile routes remain viewable.
+  final isPublicProfile = RegExp(r'^/user/[^/]+/?$').hasMatch(path) ||
+      RegExp(r'^/profile/user/[^/]+/?$').hasMatch(path);
+  const guestBrowseRoots = [
     SparrowConstants.routeFeed,
     SparrowConstants.routeReels,
     SparrowConstants.routeExplore,
     SparrowConstants.routeSearch,
-    SparrowConstants.routeNotifications,
-    SparrowConstants.routeFeed + '/chirp/',  // Chirp detail
-    SparrowConstants.routeReels + '/reel/', // Reel detail
-    SparrowConstants.routeUserProfile,      // Public profiles
   ];
+  final isGuestAllowed = isPublicProfile ||
+      guestBrowseRoots.any(isWithin);
 
-  // Routes that require authentication (create, edit, DMs, profile settings)
-  final authRequiredRoutes = [
-    SparrowConstants.routeDms,
-    SparrowConstants.routeDms + '/chat/',
-    SparrowConstants.routeProfile,
-    SparrowConstants.routeCreateChirp,
-    SparrowConstants.routeCreateReel,
-    SparrowConstants.routeCreateStory,
-    SparrowConstants.routeSettings,
-    SparrowConstants.routeEditProfile,
-    SparrowConstants.routeHiddenWords,
-    SparrowConstants.routeCommentFilters,
-    SparrowConstants.routeLegalPolicies,
-    SparrowConstants.routeLegalPolicy,
-    SparrowConstants.routeAppPreferences,
-    SparrowConstants.routeAppeals,
-    SparrowConstants.routeModerationQueue,
-    SparrowConstants.routeCreatorDashboard,
-    SparrowConstants.routeCreatorInsights,
-    SparrowConstants.routeCreatorScheduled,
-    SparrowConstants.routeAccountSwitching,
-  ];
-
-  // Auth routes that should redirect logged-in users
-  final authRoutes = [
+  const authRoutes = [
     SparrowConstants.routeLogin,
     SparrowConstants.routeRegister,
   ];
+  const alwaysAllowedRoutes = [
+    SparrowConstants.routeSplash,
+    SparrowConstants.routeVerifyEmail,
+  ];
 
-  final isGuestAllowedRoute = guestAllowedRoutes.any((route) => location.startsWith(route));
-  final isAuthRequiredRoute = authRequiredRoutes.any((route) => location.startsWith(route));
-  final isAuthRoute = authRoutes.any((route) => location.startsWith(route));
-
-  // Allow guests to access view-only routes
-  if (isGuest && isGuestAllowedRoute) {
-    return null; // Allow access
+  if (path.isEmpty || path == SparrowConstants.routeHome) {
+    return (isLoggedIn || isGuest)
+        ? SparrowConstants.routeFeed
+        : SparrowConstants.routeLogin;
   }
 
-  // Block guests from auth-required routes
-  if (isGuest && isAuthRequiredRoute) {
-    return SparrowConstants.routeLogin;
-  }
-
-  // Redirect unauthenticated users from protected routes to login
-  if (!isLoggedIn && !isGuest && isAuthRequiredRoute) {
-    return SparrowConstants.routeLogin;
-  }
-
-  // Redirect authenticated users from auth routes to feed
-  if ((isLoggedIn || isGuest) && isAuthRoute) {
+  if ((isLoggedIn || isGuest) && authRoutes.any(isExact)) {
     return SparrowConstants.routeFeed;
   }
 
-  // Redirect from root to feed
-  if (location == '/') {
-    return (isLoggedIn || isGuest) ? SparrowConstants.routeFeed : SparrowConstants.routeLogin;
-  }
+  if (isGuestAllowed || alwaysAllowedRoutes.any(isExact)) return null;
 
+  // Protected and unknown routes fail closed. This includes Create, DMs,
+  // own-profile/settings, story viewers, reports, and moderation pages.
+  if (!isLoggedIn) return SparrowConstants.routeLogin;
   return null;
 }

@@ -1,55 +1,271 @@
-name: Supabase Edge Deploy
-
-# Deploys the booknest edge function straight from CI so the server never
-# lags the app. One-time setup by the owner (dashboard only, no terminal):
-#   1. Supabase dashboard → Account → Access Tokens → Generate token
-#   2. GitHub repo → Settings → Secrets and variables → Actions →
-#      "New repository secret", twice:
-#        SUPABASE_ACCESS_TOKEN  = the token from step 1
-#        SUPABASE_PROJECT_REF   = Supabase dashboard → Project Settings →
-#                                 General → Reference ID
-#   3. GitHub → Actions tab → "Supabase Edge Deploy" → Run workflow.
-# After that, deploying the server is ONE click — no more manual pasting.
+name: Supabase Migrations
 
 on:
   workflow_dispatch:
+    inputs:
+      apply_migrations:
+        description: 'Apply pending migrations after the dry run (changes the configured project)'
+        required: true
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      apply_migrations:
+        description: 'Apply pending migrations after the dry run (changes the configured project)'
+        required: false
+        default: false
+        type: boolean
+    outputs:
+      mode:
+        description: Whether this run only reviewed migrations or applied them
+        value: ${{ jobs.migrate.outputs.mode }}
+    secrets:
+      SUPABASE_ACCESS_TOKEN:
+        required: true
+      SUPABASE_ID:
+        required: true
+      SUPABASE_URL:
+        required: true
+      SUPABASE_ANON_KEY:
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  deploy-edge:
+  migrate:
+    name: Review or apply Sparrow migrations
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: sparrow-supabase-${{ github.repository }}
+      cancel-in-progress: false
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Guard — secrets present?
-        env:
-          HAS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN != '' }}
-          HAS_REF: ${{ secrets.SUPABASE_PROJECT_REF != '' }}
-        run: |
-          if [ "$HAS_TOKEN" != "true" ] || [ "$HAS_REF" != "true" ]; then
-            {
-              echo "## Missing secrets"
-              echo ""
-              echo "Add **SUPABASE_ACCESS_TOKEN** and **SUPABASE_PROJECT_REF**"
-              echo "under Settings → Secrets and variables → Actions"
-              echo "(see ops/SUPABASE_AUTO_DEPLOY.md), then re-run."
-            } >> $GITHUB_STEP_SUMMARY
-            exit 1
-          fi
-
-      - name: Supabase CLI
-        uses: supabase/setup-cli@v1
+      - name: Checkout migrations
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: latest
+          persist-credentials: false
 
-      - name: Deploy booknest-api
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.7.0
+
+      - name: Record migration mode
+        id: mode
+        env:
+          APPLY_MIGRATIONS: ${{ inputs.apply_migrations }}
+        run: |
+          set -euo pipefail
+          mode=dry-run
+          if [ "$APPLY_MIGRATIONS" = "true" ]; then mode=apply; fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Migration mode: $mode (the configured project value is hidden)."
+
+      - name: Validate Actions configuration without printing values
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          supabase functions deploy booknest-api \
-            --project-ref "$SUPABASE_PROJECT_REF" \
-            --use-api
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          from urllib.parse import urlsplit
+
+          def fail(message):
+              print(f'::error::{message}')
+              raise SystemExit(1)
+
+          required = (
+              'SUPABASE_ACCESS_TOKEN',
+              'SUPABASE_ID',
+              'SUPABASE_URL',
+              'SUPABASE_ANON_KEY',
+          )
+          missing = [name for name in required if not os.environ.get(name, '').strip()]
+          if missing:
+              fail('Missing GitHub Actions secrets: ' + ', '.join(missing))
+
+          ref = os.environ['SUPABASE_ID'].strip()
+          if not re.fullmatch(r'[a-z]{20}', ref):
+              fail('SUPABASE_ID must be the 20-lowercase-letter Supabase project reference.')
+
+          url = os.environ['SUPABASE_URL'].strip()
+          parsed = urlsplit(url)
+          if (
+              parsed.scheme != 'https'
+              or parsed.hostname != f'{ref}.supabase.co'
+              or parsed.path not in ('', '/')
+              or parsed.query
+              or parsed.fragment
+              or parsed.username
+              or parsed.password
+              or parsed.port is not None
+          ):
+              fail('SUPABASE_URL must be https://<SUPABASE_ID>.supabase.co and match SUPABASE_ID.')
+
+          key = os.environ['SUPABASE_ANON_KEY'].strip()
+          if key in ('your-anon-key-here', 'your-publishable-key-here') or len(key) < 20:
+              fail('SUPABASE_ANON_KEY is empty or a placeholder.')
+
+          # Legacy anon JWTs carry role/ref claims. New publishable keys do not,
+          # so their project match is verified by the authenticated CLI/REST checks.
+          parts = key.split('.')
+          if len(parts) == 3:
+              try:
+                  payload = parts[1] + '=' * (-len(parts[1]) % 4)
+                  claims = json.loads(base64.urlsafe_b64decode(payload))
+              except Exception:
+                  fail('SUPABASE_ANON_KEY is not a valid anon JWT or publishable key.')
+              if not isinstance(claims, dict) or claims.get('role') != 'anon':
+                  fail('SUPABASE_ANON_KEY must be a public anon key, never a privileged key.')
+              if claims.get('ref') not in (None, ref):
+                  fail('SUPABASE_ANON_KEY and SUPABASE_ID belong to different projects.')
+          elif not key.startswith('sb_publishable_'):
+              fail('Use a legacy anon JWT or an sb_publishable_ key; privileged key formats are forbidden.')
+
+          print('Required Actions secrets are present; public URL/key checks passed. Values are hidden.')
+          PY
+
+      - name: Show CLI version
+        run: supabase --version
+
+      - name: Read migration history
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+        run: |
+          set -euo pipefail
+          supabase migration list --remote="$SUPABASE_ID" --agent=no 2>&1 | tee migration-before.log
+
+      - name: Dry-run pending migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+        run: |
+          set -euo pipefail
+          # Never use --include-all: out-of-order/history drift must be reviewed,
+          # not replayed over a possibly already-modified production schema.
+          supabase db push \
+            --dry-run \
+            --yes \
+            --skip-vault \
+            --remote="$SUPABASE_ID" \
+            --agent=no 2>&1 | tee supabase-dry-run.log
+
+      - name: Apply the reviewed pending migrations
+        if: ${{ inputs.apply_migrations == true }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+        run: |
+          set -euo pipefail
+          # This step runs only when the person dispatching explicitly enabled
+          # apply_migrations. No seeds, roles, vault changes, or raw SQL migrations.
+          supabase db push \
+            --skip-vault \
+            --remote="$SUPABASE_ID" \
+            --yes \
+            --agent=no 2>&1 | tee supabase-apply.log
+
+      - name: Verify migration history after the run
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+        run: |
+          set -euo pipefail
+          supabase migration list --remote="$SUPABASE_ID" --agent=no 2>&1 | tee migration-after.log
+
+      - name: Report Storage bucket status (read-only)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+        run: |
+          set -euo pipefail
+          supabase db query \
+            "SELECT id, public FROM storage.buckets WHERE id IN ('avatars', 'posts', 'reels', 'stories') ORDER BY id" \
+            --read-only \
+            --remote="$SUPABASE_ID" \
+            --agent=no \
+            --output csv > storage-status.csv
+          python3 - <<'PY'
+          import csv
+          import os
+
+          expected = {'avatars', 'posts', 'reels', 'stories'}
+          with open('storage-status.csv', newline='') as handle:
+              rows = list(csv.DictReader(handle))
+          status = {row['id']: row['public'].strip().lower() == 'true' for row in rows}
+          missing = sorted(expected - status.keys())
+          private = sorted(bucket for bucket in expected & status.keys() if not status[bucket])
+          messages = []
+          if missing:
+              messages.append('Missing media buckets: ' + ', '.join(missing))
+          if private:
+              messages.append('Buckets not public: ' + ', '.join(private))
+          if messages:
+              warning = (
+                  '; '.join(messages)
+                  + '. The current app constructs public media URLs; uploads/playback can fail. '
+                  + 'Do not make private or close-friends media public without redesigning signed-url access.'
+              )
+              print('::warning::' + warning)
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                  summary.write('\n> **Storage warning:** ' + warning + '\n')
+          else:
+              print('All four media buckets exist and retain public visibility.')
+          PY
+
+      - name: Verify Auth and Data API with the public key
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          base_url="${SUPABASE_URL%/}"
+          curl --fail --silent --show-error \
+            --connect-timeout 10 --max-time 30 \
+            --output /dev/null \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            "$base_url/auth/v1/health"
+          http_code=$(curl --silent --show-error \
+            --connect-timeout 10 --max-time 30 \
+            --output /tmp/sparrow-profiles-smoke.json \
+            --write-out '%{http_code}' \
+            "$base_url/rest/v1/profiles?select=id&limit=1" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY")
+          if [ "$http_code" != "200" ]; then
+            echo "::error::Supabase Data API smoke check returned HTTP $http_code. If the dry run listed pending migrations, review them and rerun with apply_migrations enabled."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          with open('/tmp/sparrow-profiles-smoke.json') as handle:
+              payload = json.load(handle)
+          if not isinstance(payload, list):
+              raise SystemExit('::error::Supabase Data API smoke check returned an unexpected response.')
+          print('Auth health and public profiles Data API checks passed; response data was not printed.')
+          PY
+
+      - name: Summarize migration result
+        if: ${{ always() }}
+        env:
+          APPLY_MIGRATIONS: ${{ inputs.apply_migrations }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo '## Supabase migration result'
+            echo "- Job status: **$JOB_STATUS**."
+            echo "- Requested mode: **$APPLY_MIGRATIONS** (`true` means apply; `false` means dry-run only)."
+            echo '- Target project and all credential values are intentionally hidden.'
+            echo '- Migration history and any history-drift error are in the step logs.'
+            echo '- No seeds, custom roles, vault changes, Edge Functions, or raw SQL migrations were applied.'
+          } >> "$GITHUB_STEP_SUMMARY"

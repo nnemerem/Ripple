@@ -881,14 +881,20 @@ class SupabaseService {
     String? chirpId,
     String? reelId,
   }) async {
+    if ((chirpId == null) == (reelId == null)) {
+      throw ArgumentError('Provide exactly one of chirpId or reelId.');
+    }
+    final conflictTarget = chirpId != null
+        ? 'collection_id,post_id'
+        : 'collection_id,reel_id';
     await client.from(SparrowConstants.tableSavedCollectionItems).upsert({
       'collection_id': collectionId,
       'post_id': chirpId,
       'reel_id': reelId,
       'created_at': DateTime.now().toIso8601String(),
-    });
+    }, onConflict: conflictTarget);
 
-    // Touch the collection's updated_at
+    // Touch the collection's updated_at.
     await client
         .from(SparrowConstants.tableSavedCollections)
         .update({'updated_at': DateTime.now().toIso8601String()})
@@ -901,6 +907,9 @@ class SupabaseService {
     String? chirpId,
     String? reelId,
   }) async {
+    if ((chirpId == null) == (reelId == null)) {
+      throw ArgumentError('Provide exactly one of chirpId or reelId.');
+    }
     final query = client
         .from(SparrowConstants.tableSavedCollectionItems)
         .delete()
@@ -916,14 +925,37 @@ class SupabaseService {
     await query;
   }
 
-  /// List items in a collection (chirp or reel rows joined).
+  /// List items in a collection as flat media maps consumed by profile grids.
   Future<List<Map<String, dynamic>>> getCollectionItems(String collectionId) async {
     final response = await client
         .from(SparrowConstants.tableSavedCollectionItems)
-        .select('*, chirp:posts(id, caption, media, post_type), reel:reels(id, caption, video_url, thumbnail_url)')
+        .select('''
+          id,
+          created_at,
+          chirp:posts(id, user_id, caption, media, post_type, location, created_at, pinned_at),
+          reel:reels(id, user_id, caption, video_url, thumbnail_url, created_at)
+        ''')
         .eq('collection_id', collectionId)
         .order('created_at', ascending: false);
-    return List<Map<String, dynamic>>.from(response);
+
+    final items = <Map<String, dynamic>>[];
+    for (final row in List<Map<String, dynamic>>.from(response)) {
+      final reel = row['reel'];
+      final chirp = row['chirp'];
+      if (reel is Map) {
+        items.add({
+          ...Map<String, dynamic>.from(reel),
+          '_isReel': true,
+          'collection_item_id': row['id'],
+        });
+      } else if (chirp is Map) {
+        items.add({
+          ...Map<String, dynamic>.from(chirp),
+          'collection_item_id': row['id'],
+        });
+      }
+    }
+    return items;
   }
 
   // ---------------------------------------------------------------------------
@@ -2444,9 +2476,12 @@ class SupabaseService {
     required String reason,
     String? description,
   }) async {
-    final currentUserId = currentUser!.id;
+    final user = currentUser;
+    if (user == null || user.isAnonymous) {
+      throw StateError('Authentication required to report content.');
+    }
     await client.from(SparrowConstants.tableReports).insert({
-      'reporter_id': currentUserId,
+      'reporter_id': user.id,
       'target_type': targetType,
       'target_id': targetId,
       'reason': reason,

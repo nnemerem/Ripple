@@ -6,6 +6,7 @@ import 'package:sparrow/config/constants.dart';
 import 'package:sparrow/config/router.dart';
 import 'package:sparrow/services/supabase_service.dart';
 import 'package:sparrow/core/utils/guest_mode.dart';
+import 'package:sparrow/core/utils/feed_pagination.dart';
 import 'package:sparrow/core/utils/auth_guard.dart';
 import 'package:sparrow/core/utils/relation_count.dart';
 import 'package:sparrow/core/utils/user_like_filter.dart';
@@ -22,8 +23,10 @@ class ReelsScreen extends StatefulWidget {
 class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
   final PageController _pageController = PageController();
   List<Map<String, dynamic>> _reels = [];
-  bool _isLoading = true;
+  bool _isLoading = false;
   bool _hasMore = true;
+  String? _loadError;
+  int _requestGeneration = 0;
   int _page = 0;
   static const int _perPage = 10;
   int _currentIndex = 0;
@@ -58,7 +61,10 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
 
   Future<void> _loadSavedReels() async {
     final userId = SupabaseService().currentUser?.id;
-    if (userId == null) return;
+    if (userId == null) {
+      if (mounted) setState(() => _savedReelIds.clear());
+      return;
+    }
 
     try {
       final response = await SupabaseService().client
@@ -67,11 +73,13 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
           .eq('user_id', userId);
       if (mounted) {
         setState(() {
-          _savedReelIds.addAll(
-            (response as List)
-                .map((r) => r['reel_id'] as String?)
-                .whereType<String>(),
-          );
+          _savedReelIds
+            ..clear()
+            ..addAll(
+              (response as List)
+                  .map((r) => r['reel_id'] as String?)
+                  .whereType<String>(),
+            );
         });
       }
     } catch (e) {
@@ -80,14 +88,22 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
   }
 
   Future<void> _loadReels({bool refresh = false}) async {
-    if (_isLoading) return;
+    if (_isLoading && !refresh) return;
+    final requestGeneration = ++_requestGeneration;
+    final requestedPage = refresh ? 0 : _page;
+    final request = feedPageRequest(
+      page: requestedPage,
+      pageSize: _perPage,
+    );
 
-    setState(() => _isLoading = true);
-
-    if (refresh) {
-      _page = 0;
-      _hasMore = true;
-    }
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+      if (refresh) {
+        _page = 0;
+        _hasMore = true;
+      }
+    });
 
     try {
       final response = await SupabaseService().client
@@ -100,33 +116,40 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
             is_liked:reel_likes (user_id)
           ''')
           .order('created_at', ascending: false)
-          .range(_page * _perPage, (_page + 1) * _perPage - 1);
+          .range(request.offset, request.rangeEnd);
 
-      final newReels = List<Map<String, dynamic>>.from(response);
+      if (!mounted || requestGeneration != _requestGeneration) return;
+      final rawReels = List<Map<String, dynamic>>.from(response);
       final currentUserId = SupabaseService().currentUser?.id;
-      for (final reel in newReels) {
+      for (final reel in rawReels) {
         reel['is_liked'] = filterLikesForUser(
           reel['is_liked'],
           userId: currentUserId,
         );
       }
 
-      if (mounted) {
-        setState(() {
-          if (refresh) {
-            _reels = newReels;
-          } else {
-            _reels.addAll(newReels);
-          }
-          _hasMore = newReels.length >= _perPage;
-          _page++;
-          _isLoading = false;
-        });
+      final result = evaluateFeedPage(
+        currentRows: _reels,
+        fetchedRows: rawReels,
+        request: request,
+        refresh: refresh,
+      );
+      setState(() {
+        _reels = result.rows;
+        _hasMore = result.hasMore;
+        _page = result.nextPage;
+        _isLoading = false;
+      });
+
+      if (result.shouldFetchNext && requestGeneration == _requestGeneration) {
+        await _loadReels();
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+    } catch (_) {
+      if (!mounted || requestGeneration != _requestGeneration) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Could not load Reels. Check your connection and try again.';
+      });
     }
   }
 
@@ -134,7 +157,10 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
     setState(() => _currentIndex = index);
 
     // Preload next reel
-    if (index >= _reels.length - 2 && _hasMore && !_isLoading) {
+    if (index >= _reels.length - 2 &&
+        _hasMore &&
+        !_isLoading &&
+        _loadError == null) {
       _loadReels();
     }
   }
@@ -177,6 +203,7 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
             }
           }
         }
+        if (!mounted) return;
         setState(() {
           final index = _reels.indexWhere((r) => r['id'] == reelId);
           if (index != -1) {
@@ -215,7 +242,7 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
             'user_id': userId,
             'reel_id': reelId,
             'created_at': DateTime.now().toIso8601String(),
-          });
+          }, onConflict: 'user_id,reel_id');
         }
         if (!isSaved) {
           final reel = _reels.firstWhere(
@@ -283,11 +310,11 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
   }
 
   void _onCommentReel(String reelId) {
-    context.go('${SparrowConstants.routeReels}/reel/$reelId');
+    context.push('${SparrowConstants.routeReels}/reel/$reelId');
   }
 
   void _onProfileTap(String username) {
-    context.go('/user/$username');
+    context.push('/user/$username');
   }
 
   void _onWatchedReel(String reelId) {
@@ -315,15 +342,19 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
         children: [
           _isLoading && _reels.isEmpty
               ? _buildLoadingState()
-              : PageView.builder(
+              : _reels.isEmpty
+                  ? _buildEmptyState()
+                  : PageView.builder(
               controller: _pageController,
               scrollDirection: Axis.vertical,
-              itemCount: _reels.length + (_hasMore ? 1 : 0),
+              itemCount: _reels.length + (_hasMore || _loadError != null ? 1 : 0),
               onPageChanged: _onPageChanged,
               physics: const ClampingScrollPhysics(),
               itemBuilder: (context, index) {
                 if (index >= _reels.length) {
-                  return _buildLoadingReel();
+                  return _loadError != null
+                      ? _buildRetryReel()
+                      : _buildLoadingReel();
                 }
 
                 final reel = _reels[index];
@@ -398,6 +429,82 @@ class _ReelsScreenState extends State<ReelsScreen> with RouteAware {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    final hasError = _loadError != null;
+    return Container(
+      color: Colors.black,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SvgPicture.asset(
+                hasError
+                    ? 'assets/icons/visibility_off.svg'
+                    : 'assets/icons/video_library.svg',
+                width: 56,
+                height: 56,
+                colorFilter: const ColorFilter.mode(Colors.white70, BlendMode.srcIn),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                hasError ? 'Couldn’t load Reels' : 'No Reels yet',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _loadError ?? 'New Reels will appear here.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Colors.white70,
+                ),
+              ),
+              if (hasError) ...[
+                const SizedBox(height: 16),
+                TextButton.icon(
+                  onPressed: () => _loadReels(refresh: true),
+                  icon: const Icon(Icons.refresh, color: Colors.white),
+                  label: const Text(
+                    'Try again',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRetryReel() {
+    return Container(
+      color: Colors.black,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Could not load more Reels.',
+              style: TextStyle(color: Colors.white70),
+            ),
+            TextButton.icon(
+              onPressed: () => _loadReels(),
+              icon: const Icon(Icons.refresh, color: Colors.white),
+              label: const Text(
+                'Try again',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

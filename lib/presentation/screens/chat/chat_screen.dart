@@ -590,7 +590,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 onTap: () {
                   final username = _otherParticipant!['username'] as String?;
                   if (username != null) {
-                    context.go('/user/$username');
+                    context.push('/user/$username');
                   }
                 },
                 child: Row(

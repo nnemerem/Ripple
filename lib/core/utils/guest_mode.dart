@@ -48,6 +48,7 @@ class GuestMode {
       'save',
       'follow',
       'message',
+      'react',
       'edit_profile',
       'delete',
     ];
@@ -74,9 +75,27 @@ class GuestMode {
             child: const Text('Continue as Guest'),
           ),
           ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              context.go(SparrowConstants.routeLogin);
+            onPressed: () async {
+              final navigator = Navigator.of(context);
+              final router = GoRouter.of(context);
+              try {
+                // An anonymous session otherwise redirects /register back to
+                // the feed before the person can create a full account.
+                await Supabase.instance.client.auth.signOut();
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Could not open sign up. Please try again.'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+              if (!context.mounted) return;
+              navigator.pop();
+              router.go(SparrowConstants.routeRegister);
             },
             style: ElevatedButton.styleFrom(backgroundColor: SparrowColors.primary),
             child: const Text('Sign Up'),

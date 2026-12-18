@@ -140,13 +140,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     } else if (type == 'post_like' || type == 'post_comment') {
       final chirpId = data['post_id'] as String?;
       if (chirpId != null && chirpId.isNotEmpty) {
-        context.go('${SparrowConstants.routeFeed}/chirp/$chirpId');
+        context.push('${SparrowConstants.routeFeed}/chirp/$chirpId');
         return;
       }
     } else if (type == 'reel_like' || type == 'reel_comment') {
       final reelId = data['reel_id'] as String?;
       if (reelId != null && reelId.isNotEmpty) {
-        context.go('${SparrowConstants.routeReels}/reel/$reelId');
+        context.push('${SparrowConstants.routeReels}/reel/$reelId');
         return;
       }
     } else if (type == 'follow' ||
@@ -158,7 +158,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         type == 'profile_review') {
       final username = data['target_username'] as String?;
       if (username != null && username.isNotEmpty) {
-        context.go('/user/$username');
+        context.push('/user/$username');
         return;
       }
       final actorId = data['actor_id'] as String?;
@@ -222,7 +222,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final profile = await SupabaseService().getProfile(actorId);
       final username = profile?['username'] as String?;
       if (mounted && username != null && username.isNotEmpty) {
-        context.go('/user/$username');
+        context.push('/user/$username');
       }
     } catch (_) {
       // Best effort

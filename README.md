@@ -6,6 +6,17 @@
 
 Sparrow is built from a BookNest codebase/template and is being developed toward a detailed, polished social experience. Its repository contains substantial feature work, but repository presence is not proof of production readiness or Instagram parity. See [`docs/INSTAGRAM_PARITY.md`](docs/INSTAGRAM_PARITY.md) for the current source-reviewed feature inventory, limitations, and verification roadmap.
 
+## Product parity guardrails
+
+Sparrow targets Instagram's layout, navigation, gestures, visual hierarchy, and interaction behavior **except for four intentional product differences**:
+
+1. Limited, owner-approved Sparrow terminology, including the existing Chirp/Flutter vocabulary.
+2. Sparrow's recommendation system. Do not describe the current heuristic as YouTube's algorithm; any future YouTube-style integration must be implemented and verified separately.
+3. Sparrow's customized color scheme and gradients. Do not replace them with Instagram's palette in the name of parity.
+4. Owner-requested custom features. Preserve them rather than deleting them to make a screen look more generic.
+
+Everything outside those exceptions should look and feel like Instagram. Custom controls may be exposed through option sheets so the default layout can remain faithful to Instagram.
+
 ## What is in the app
 
 The source includes authentication and guest-mode flows; a home feed; Chirps (posts), stories and Reels; Explore and search; profiles and follow flows; comments, reactions and saved collections; direct messages; notifications; privacy and safety surfaces; creator-tool screens; offline support; and local preferences.
@@ -54,6 +65,8 @@ flutter run \
 ```
 
 Before testing backend-backed features, review and apply the relevant migrations in order and verify RLS, grants, storage policies, and realtime configuration against the intended project. The application source alone cannot establish that deployment is correct.
+
+For a manual Supabase dry run/apply followed by a downloadable Android test APK, use **Actions → Build Android**. The workflow reads only the repository’s Actions secrets, keeps privileged credentials out of the Flutter build, and defaults to a migration dry run. See [`ops/SUPABASE_AUTO_DEPLOY.md`](ops/SUPABASE_AUTO_DEPLOY.md) for the exact secret mapping, safety checks, run steps, and remaining Auth/Storage/device-test requirements.
 
 ## Quality checks
 

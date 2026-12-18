@@ -2,6 +2,17 @@
 
 **Purpose:** a practical, evidence-based tracker for social-network feature coverage. This is a product scope and verification plan—not a claim that Sparrow is equivalent to Instagram or production-ready.
 
+## Non-negotiable product exceptions
+
+The product target is Instagram's layout, navigation, gestures, visual hierarchy, and interaction behavior, with only these intentional differences:
+
+1. **Terminology:** limited, owner-approved Sparrow vocabulary, including the existing Chirp/Flutter terms. Parity work must not globally rename these to generic social-app terms.
+2. **Recommendations:** Sparrow may intentionally use a different recommendation system. The current SQL/text heuristic is not YouTube's algorithm and must never be labeled as such. A future YouTube-style system requires its own implementation, evaluation, and verification.
+3. **Color:** Sparrow's customized palette and gradients are intentional. Do not substitute Instagram's colors during layout-parity work.
+4. **Custom features:** owner-requested features must be preserved. When necessary, expose them through custom option controls while keeping the default screen layout Instagram-faithful.
+
+Any other visual or behavioral difference is a parity gap, not an intentional exception.
+
 **Last full source inventory:** 2026-11-22. **Focused source delta check:** 2026-12-15 (feed, notification preferences, custom links, relation-count handling and four new SQL migrations). The inventory describes code found in this repository; it does **not** certify a deployed Supabase project, RLS behavior, third-party configuration, production operations, or real-device behavior. The 2026-12-15 SQL files were grammar-parsed only, not run against PostgreSQL/Supabase. Recheck source and CI when updating this document; mark an item functionally verified only after its end-to-end acceptance checks pass.
 
 ## How to read this tracker

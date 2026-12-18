@@ -21,6 +21,7 @@ import 'package:sparrow/core/utils/user_like_filter.dart';
 import 'package:sparrow/core/services/app_preferences_service.dart';
 import 'package:sparrow/presentation/components/comment_tools.dart';
 import 'package:sparrow/presentation/components/animated_emoji_picker.dart';
+import 'package:sparrow/presentation/screens/moderation/report_screen.dart';
 
 class ChirpDetailScreen extends StatefulWidget {
   final String chirpId;
@@ -693,7 +694,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
             'user_id': userId,
             'post_id': widget.chirpId,
             'created_at': DateTime.now().toIso8601String(),
-          });
+          }, onConflict: 'user_id,post_id');
         }
         if (mounted) {
           setState(() => _isSaved = !_isSaved);
@@ -996,7 +997,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
           GestureDetector(
             onTap: () {
               if (profile?['username'] != null) {
-                context.go('/user/${profile!['username']}');
+                context.push('/user/${profile!['username']}');
               }
             },
             child: CircleAvatar(
@@ -1022,7 +1023,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
             child: GestureDetector(
               onTap: () {
                 if (profile?['username'] != null) {
-                  context.go('/user/${profile!['username']}');
+                  context.push('/user/${profile!['username']}');
                 }
               },
               child: Column(
@@ -1283,16 +1284,6 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
             .eq('id', widget.chirpId)
             .eq('user_id', currentUserId);
 
-        // Best effort counter decrement
-        try {
-          await SupabaseService().client.rpc(
-            'decrement_posts_count',
-            params: {'user_id': currentUserId},
-          );
-        } catch (_) {
-          // Counter is cosmetic
-        }
-
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Chirp deleted'), behavior: SnackBarBehavior.floating),
@@ -1482,11 +1473,14 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                 leading: SvgPicture.asset('assets/icons/flag.svg', width: 24, height: 24),
                 title: const Text('Report'),
                 onTap: () {
+                  final rootNavigator = Navigator.of(context, rootNavigator: true);
                   Navigator.of(context).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Thanks — our team reviews reports'),
-                      behavior: SnackBarBehavior.floating,
+                  rootNavigator.push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ReportScreen(
+                        targetType: 'chirp',
+                        targetId: widget.chirpId,
+                      ),
                     ),
                   );
                 },
@@ -1796,7 +1790,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
                         GestureDetector(
                           onTap: () {
                             if (profile?['username'] != null) {
-                              context.go('/user/${profile!['username']}');
+                              context.push('/user/${profile!['username']}');
                             }
                           },
                           child: Text(
@@ -2114,7 +2108,7 @@ class _ChirpDetailScreenState extends State<ChirpDetailScreen> {
           fontWeight: FontWeight.w600,
         ) ?? const TextStyle(color: SparrowColors.primary, fontWeight: FontWeight.w600),
         recognizer: TapGestureRecognizer()
-          ..onTap = () => context.go('/user/$username'),
+          ..onTap = () => context.push('/user/$username'),
       ));
       lastIndex = match.end;
     }
